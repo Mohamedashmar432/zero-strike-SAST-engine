@@ -1,0 +1,4 @@
+id: go-051-ssti-loader
+rules: [ZS-GO-051]
+cwes: [CWE-1336]
+mechanism: rule

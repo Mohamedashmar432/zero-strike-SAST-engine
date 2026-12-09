@@ -1,0 +1,4 @@
+id: java-057-processbuilder-real
+rules: [ZS-JAVA-057]
+cwes: [CWE-78]
+mechanism: rule

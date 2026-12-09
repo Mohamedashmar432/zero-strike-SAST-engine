@@ -1,0 +1,4 @@
+id: xf-java-escaping-helper
+rules: [ZS-JAVA-060]
+cwes: [CWE-79]
+mechanism: xfile

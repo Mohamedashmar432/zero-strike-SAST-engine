@@ -26,4 +26,9 @@ tags: [command-injection, os-system]
 match:
   kind: call
   callee: os.system
+  filters:
+    # Constant commands (os.system('clear')) are not injectable. No require_real_source:
+    # weak seeding keeps today's recall inside helpers.
+    - tainted_argument: true
+      tainted_argument_index: 0
 fix_suggestion: "Replace os.system() with subprocess.run([...], check=True)."

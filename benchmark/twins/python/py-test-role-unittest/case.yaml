@@ -1,0 +1,4 @@
+id: py-test-role-unittest
+rules: [ZS-PY-031]
+cwes: [CWE-78]
+mechanism: test-role

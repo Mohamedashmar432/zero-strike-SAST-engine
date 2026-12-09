@@ -32,4 +32,5 @@ match:
   callee: knex.raw
   filters:
     - tainted_argument: true
+      tainted_argument_index: 0
 fix_suggestion: "Keep the SQL static and pass user values as ? bindings, or use the knex query builder API."

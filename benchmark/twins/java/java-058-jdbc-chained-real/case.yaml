@@ -1,0 +1,4 @@
+id: java-058-jdbc-chained-real
+rules: [ZS-JAVA-058]
+cwes: [CWE-89]
+mechanism: rule

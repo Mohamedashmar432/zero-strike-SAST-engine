@@ -44,4 +44,5 @@ match:
   callee_suffix: true
   filters:
     - tainted_argument: true
+      tainted_argument_index: 0
 fix_suggestion: "Use Sequelize's replacements/bind parameter binding instead of concatenating values into the query string."

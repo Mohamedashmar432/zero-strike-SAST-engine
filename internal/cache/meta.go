@@ -8,12 +8,13 @@ import (
 
 // FormatVersion is this package's on-disk cache layout version - bump by
 // hand whenever DiskCache/DiskASTCache's file format changes.
-const FormatVersion = 1
+const FormatVersion = 2
 
 const (
-	findingsDirName = "findings"
-	irDirName       = "ir"
-	metaFileName    = "meta.json"
+	findingsDirName  = "findings"
+	irDirName        = "ir"
+	summariesDirName = "summaries"
+	metaFileName     = "meta.json"
 )
 
 // Meta records the versioning inputs that must match between a cache write
@@ -23,6 +24,8 @@ type Meta struct {
 	EngineVersion   string
 	RuleSetHash     string
 	IRSchemaVersion int
+	// SummarySchemaVersion is xfile.SchemaVersion; a mismatch wipes summaries/ only.
+	SummarySchemaVersion int
 }
 
 // Manager bundles a finding cache and an AST cache under one cache root,
@@ -31,6 +34,8 @@ type Meta struct {
 type Manager struct {
 	Findings FindingCache
 	AST      ASTCache
+	// Summaries holds per-file cross-file facts keyed by content hash.
+	Summaries SummaryCache
 }
 
 // Open opens (or initializes) the cache rooted at rootPath (typically
@@ -43,6 +48,8 @@ type Manager struct {
 //   - RuleSetHash mismatch:   wipe findings/ only (ir/ stays valid - parsing
 //     doesn't depend on rules)
 //   - IRSchemaVersion mismatch: wipe ir/ only
+//   - SummarySchemaVersion mismatch: wipe summaries/ only (an engine mismatch
+//     wipes it too: facts depend on the engine revision)
 //
 // Checks are performed in the order above and stop at the first mismatch,
 // since a broader wipe (e.g. FormatVersion) makes narrower ones moot.
@@ -77,6 +84,7 @@ func Open(rootPath string, current Meta) (*Manager, error) {
 
 	findingsDir := filepath.Join(rootPath, findingsDirName)
 	irDir := filepath.Join(rootPath, irDirName)
+	summariesDir := filepath.Join(rootPath, summariesDirName)
 	metaPath := filepath.Join(rootPath, metaFileName)
 
 	prev, exists, corrupt := readPriorMeta(metaPath)
@@ -84,6 +92,7 @@ func Open(rootPath string, current Meta) (*Manager, error) {
 	wipeAll := corrupt
 	wipeFindings := false
 	wipeIR := false
+	wipeSummaries := false
 
 	if exists && !corrupt {
 		switch {
@@ -92,10 +101,13 @@ func Open(rootPath string, current Meta) (*Manager, error) {
 		case prev.EngineVersion != current.EngineVersion:
 			wipeFindings = true
 			wipeIR = true
+			wipeSummaries = true
 		case prev.RuleSetHash != current.RuleSetHash:
 			wipeFindings = true
 		case prev.IRSchemaVersion != current.IRSchemaVersion:
 			wipeIR = true
+		case prev.SummarySchemaVersion != current.SummarySchemaVersion:
+			wipeSummaries = true
 		}
 	}
 
@@ -114,6 +126,11 @@ func Open(rootPath string, current Meta) (*Manager, error) {
 		}
 		if wipeIR {
 			if err := os.RemoveAll(irDir); err != nil {
+				return nil, err
+			}
+		}
+		if wipeSummaries {
+			if err := os.RemoveAll(summariesDir); err != nil {
 				return nil, err
 			}
 		}
@@ -136,7 +153,12 @@ func Open(rootPath string, current Meta) (*Manager, error) {
 		return nil, err
 	}
 
-	return &Manager{Findings: findingsCache, AST: astCache}, nil
+	summaryCache, err := NewDiskSummaryCache(summariesDir)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Manager{Findings: findingsCache, AST: astCache, Summaries: summaryCache}, nil
 }
 
 // readPriorMeta reads rootPath's meta.json, if any. It returns:

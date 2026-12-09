@@ -1,0 +1,4 @@
+id: ts-191-zipslip-loader
+rules: [ZS-TS-191, ZS-TS-089]
+cwes: [CWE-22]
+mechanism: rule

@@ -1,0 +1,4 @@
+id: xf-py-module-alias
+rules: [ZS-PY-004]
+cwes: [CWE-89]
+mechanism: xfile

@@ -124,6 +124,9 @@ func scanCmd() *cobra.Command {
 		flagIncludeTests bool
 		flagIncludeHard  bool
 		flagGroupBy      string
+		flagFailOnEv     string
+		flagPrecision    string
+		flagCrossFile    string
 		flagServer       string
 		flagToken        string
 		flagProjectID    string
@@ -156,6 +159,10 @@ func scanCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			failOnEvidence, err := parseFailOnEvidence(flagFailOnEv)
+			if err != nil {
+				return err
+			}
 
 			// Same fail-fast tier as --group-by: a partial set of the upload
 			// flags is almost certainly a forgotten flag, not an intentional
@@ -174,7 +181,15 @@ func scanCmd() *cobra.Command {
 			absRoot, _ := filepath.Abs(rootPath)
 			gitCommit, gitBranch, gitRepoURL := gitInfo(ctx, absRoot)
 
+			if flagPrecision != "" && flagPrecision != "default" && flagPrecision != "legacy" {
+				return fmt.Errorf("--precision must be default or legacy, got %q", flagPrecision)
+			}
+			if flagCrossFile != "" && flagCrossFile != "on" && flagCrossFile != "off" {
+				return fmt.Errorf("--cross-file must be on or off, got %q", flagCrossFile)
+			}
 			cfg := pipeline.ScanConfig{
+				Precision:             flagPrecision,
+				CrossFile:             flagCrossFile,
 				RootPath:              rootPath,
 				Languages:             parseLanguages(flagLang),
 				OutputFormat:          flagFormat,
@@ -405,7 +420,7 @@ func scanCmd() *cobra.Command {
 				}
 			}
 
-			if code := decideExitCode(len(result.Findings), uploadFailed); code != 0 {
+			if code := decideExitCode(result.Findings, failOnEvidence, uploadFailed); code != 0 {
 				os.Exit(code)
 			}
 			return nil
@@ -433,6 +448,9 @@ func scanCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&flagIncludeTests, "include-tests", false, "scan test/fixture paths too (tests/, testdata/, conftest.py, *_test.go, *.spec.ts, ...); off by default because production rule semantics do not hold there")
 	cmd.Flags().BoolVar(&flagIncludeHard, "include-hardening", false, "also report hardening- and quality-tier findings (missing SRI, unpinned first-party CI actions, missing helmet, bare except:, ...); off by default because they have no exploit path of their own. Excluded findings are always counted in Stats.TierExcluded")
 	cmd.Flags().StringVar(&flagGroupBy, "group-by", "", "group findings in the report: file|rule|severity|language (default: no grouping for json, severity for html; ignored by sarif)")
+	cmd.Flags().StringVar(&flagCrossFile, "cross-file", "off", "cross-file analysis: on | off (opt-in)")
+	cmd.Flags().StringVar(&flagPrecision, "precision", "default", "precision mode: default | legacy (revision-12 behaviour, escape hatch)")
+	cmd.Flags().StringVar(&flagFailOnEv, "fail-on-evidence", "", "exit 1 only when a finding has at least this evidence level: matched|data-flow|cross-file-flow (default: any finding exits 1)")
 	cmd.Flags().StringVar(&flagServer, "server", "", "portal server base URL (enables report upload together with --token)")
 	cmd.Flags().StringVar(&flagToken, "token", "", "portal project token — alone determines which project a scan belongs to")
 	cmd.Flags().StringVar(&flagProjectID, "project-id", "", "deprecated, ignored — the project token alone determines the project")

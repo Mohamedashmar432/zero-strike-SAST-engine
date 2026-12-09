@@ -1,0 +1,7 @@
+id: go-atoi-multivalue-sanitizer
+rules: [ZS-GO-001]
+cwes: [CWE-78]
+mechanism: sanitizer:strconv.Atoi
+known_gap:
+  reason: "multi-value left-hand side (n, err := strconv.Atoi(...)) is not tracked as a sanitised assignment; deferred"
+  ticket: none

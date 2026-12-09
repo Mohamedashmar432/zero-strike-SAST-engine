@@ -1,0 +1,3 @@
+id: harness-js-eval
+rules: [ZS-JS-001]
+mechanism: rule

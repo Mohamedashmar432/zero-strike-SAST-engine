@@ -6,9 +6,11 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/analyzer/taint"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/core"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/ir"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/rules"
+	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/xfile"
 )
 
 // fileCtx is the per-file state matchNode/evalFilter consult: the taint sets,
@@ -22,12 +24,28 @@ type fileCtx struct {
 	pathSafe map[string]bool
 	// sqlSafe is taint.Result.SQLSafe; see the honor_sql_sanitizers filter.
 	sqlSafe map[string]int8
+	// residual is analyzer.AnalysisResult.ResidualTaint: variables cleaned
+	// only for some sink kinds (see taint.Residual).
+	residual map[string]taint.Residual
+	// opts is the engine's Options; src is MatchContext.Source.
+	opts Options
+	src  []byte
+	// guard is the WP9 branch-guard memo; constTables is ConstTables from the analysis.
+	guard       guardState
+	constTables map[string]bool
+	// view is the file's cross-file view (nil when off or in legacy mode);
+	// xvars the tainted names whose taint came through it; cross is set when
+	// the decision that made a taint-gated filter pass rested on cross-file
+	// taint (reset by the matcher before each rule is tried).
+	view  xfile.FileView
+	xvars map[string]bool
+	cross bool
 	// paramsOnly is the subset of tainted whose only source is string-valued
 	// (req.params); see taint.Result.ParamsOnly.
 	paramsOnly map[string]bool
-	lang    core.Language
-	root    *ir.IRNode
-	aliases map[string]string // Python import table
+	lang       core.Language
+	root       *ir.IRNode
+	aliases    map[string]string // Python import table
 
 	indexed bool
 	assigns map[string][]*ir.IRNode // simple-name LHS -> assignment nodes
@@ -123,7 +141,7 @@ func evalContextFilters(f rules.Filter, n *ir.IRNode, fc *fileCtx) bool {
 		if i < 0 {
 			i += len(args)
 		}
-		if i >= 0 && i < len(args) && fc.isConstant(args[i]) {
+		if i >= 0 && i < len(args) && (fc.isConstant(args[i]) || fc.xfileConstCall(args[i])) {
 			return false
 		}
 		// Path.open() takes no path argument: the receiver is the path, so
@@ -921,4 +939,202 @@ func snakeCase(s string) string {
 		}
 	}
 	return strings.Trim(b.String(), "_")
+}
+
+// residualCovers reports whether a residual's sanitizer neutralizes the
+// filter's sink kind. The honor_path_sanitizers / honor_sql_sanitizers
+// filters stay as aliases: a path (sql) sanitizer also covers them.
+func residualCovers(r taint.Residual, f rules.Filter, kind taint.SinkKind, kinded bool) bool {
+	if kinded && r.Except.Has(kind) {
+		return true
+	}
+	return (f.HonorPathSanitizers && r.Except.Has(taint.KindPath)) ||
+		(f.HonorSQLSanitizers && r.Except.Has(taint.KindSQL))
+}
+
+// rhsResidual returns the residual lookup for a tainted_rhs filter, or nil in
+// legacy mode or when the file has no residuals. The lookup reports (weak, ok)
+// only for a residual that does NOT cover the filter's sink kind.
+func (fc *fileCtx) rhsResidual(f rules.Filter) func(string) (bool, bool) {
+	if fc.opts.Legacy || len(fc.residual) == 0 {
+		return nil
+	}
+	kind, kinded := taint.ParseSinkKind(f.SinkKind)
+	kinded = kinded && kind != taint.KindNone
+	return func(name string) (bool, bool) {
+		r, ok := fc.residual[name]
+		if !ok || residualCovers(r, f, kind, kinded) {
+			return false, false
+		}
+		return r.Weak, true
+	}
+}
+
+// underCatalogSanitizer reports whether node a, inside sink, sits within a
+// call to a catalogue sanitizer that neutralizes the filter's sink kind (or
+// every kind): encodeURIComponent(x) into a redirect, int(x) into a shell
+// command. Only the wrapped argument is cleared, so a sibling argument that is
+// tainted still counts.
+func (fc *fileCtx) underCatalogSanitizer(a, sink *ir.IRNode, f rules.Filter, kind taint.SinkKind, kinded bool) bool {
+	if a == sink {
+		return false
+	}
+	for p := a.Parent; p != nil && p != sink; p = p.Parent {
+		if p.Kind != ir.NodeKindCall {
+			continue
+		}
+		callee := calleeTextFor(p, fc.lang)
+		if callee == "" {
+			continue
+		}
+		if taint.CatalogueCovers(fc.lang, callee, kind, kinded) || taint.CatalogueCovers(fc.lang, fc.canonicalAlias(callee), kind, kinded) {
+			return true
+		}
+		if (f.HonorPathSanitizers && taint.CatalogueCovers(fc.lang, callee, taint.KindPath, true)) ||
+			(f.HonorSQLSanitizers && taint.CatalogueCovers(fc.lang, callee, taint.KindSQL, true)) {
+			return true
+		}
+		if fc.xfileSanitizes(p, a, f, kind, kinded) {
+			return true
+		}
+	}
+	return false
+}
+
+// callArgPosition returns the parameter position (argument index plus the
+// view's shift) of the argument of call p that contains a, or -1 when a is not
+// inside a positional argument or the call carries keyword arguments (whose
+// positions the engine cannot map to parameters).
+func callArgPosition(p, a *ir.IRNode, shift int) int {
+	args := argumentNodes(p)
+	for _, arg := range args {
+		if arg.Kind == ir.NodeKindKeywordArg {
+			return -1
+		}
+	}
+	for cur := a; cur != nil && cur != p; cur = cur.Parent {
+		for i, arg := range args {
+			if arg == cur {
+				return i + shift
+			}
+		}
+	}
+	return -1
+}
+
+// xfileSanitizes reports whether call p, which sits between argument node a
+// and the sink, is resolved by the cross-file view to a function in which the
+// position holding a reaches the return only through a sanitizer covering the
+// rule's sink kind, or not at all (a constant return, or a parameter the
+// return never reads).
+func (fc *fileCtx) xfileSanitizes(p, a *ir.IRNode, f rules.Filter, kind taint.SinkKind, kinded bool) bool {
+	if fc.view == nil || fc.opts.Legacy {
+		return false
+	}
+	sum, shift, ok := fc.view.Callee(xfile.NodeKey(p.Location))
+	if !ok {
+		return false
+	}
+	if sum.Const {
+		return true
+	}
+	pos := callArgPosition(p, a, shift)
+	if pos < 0 {
+		return false
+	}
+	for _, q := range sum.Params {
+		if q == pos {
+			return false
+		}
+	}
+	if sum.San != nil {
+		for _, q := range sum.San.Params {
+			if q == pos {
+				return residualCovers(taint.Residual{Except: taint.SinkKindSet(sum.San.Kinds)}, f, kind, kinded) ||
+					taint.SinkKindSet(sum.San.Kinds) == taint.AllKinds
+			}
+		}
+	}
+	return true
+}
+
+// xfileConstCall reports whether n is a call the view resolves to a function
+// whose return value is constant (the argument_not_constant filter treats it
+// like a literal).
+func (fc *fileCtx) xfileConstCall(n *ir.IRNode) bool {
+	if fc.view == nil || fc.opts.Legacy || n.Kind != ir.NodeKindCall {
+		return false
+	}
+	sum, _, ok := fc.view.Callee(xfile.NodeKey(n.Location))
+	return ok && sum.Const
+}
+
+// xfileCallFact evaluates a view-resolved call node: each argument becomes a
+// Fact from the current taint maps (inline source = Strong, tainted identifier
+// by tier, residual identifier = Res) and the callee's summary is applied.
+func (fc *fileCtx) xfileCallFact(call *ir.IRNode) (xfile.Fact, bool) {
+	if fc.view == nil || fc.opts.Legacy || call.Kind != ir.NodeKindCall {
+		return xfile.Fact{}, false
+	}
+	sum, shift, ok := fc.view.Callee(xfile.NodeKey(call.Location))
+	if !ok {
+		return xfile.Fact{}, false
+	}
+	args := argumentNodes(call)
+	facts := make([]xfile.Fact, 0, len(args)+shift)
+	for i := 0; i < shift; i++ {
+		facts = append(facts, xfile.Fact{Level: xfile.Clean})
+	}
+	for _, arg := range args {
+		if arg.Kind == ir.NodeKindKeywordArg {
+			return xfile.Fact{}, false
+		}
+		af := xfile.Fact{Level: xfile.Clean}
+		visit := func(d *ir.IRNode) {
+			switch {
+			case d.Kind == ir.NodeKindIdentifier && fc.tainted[d.Text]:
+				lv := xfile.Strong
+				if fc.weak[d.Text] {
+					lv = xfile.Weak
+				}
+				af = af.Join(xfile.Fact{Level: lv, XFile: fc.xvars[d.Text]})
+			case d.Kind == ir.NodeKindIdentifier:
+				if r, ok := fc.residual[d.Text]; ok {
+					lv := xfile.Strong
+					if r.Weak {
+						lv = xfile.Weak
+					}
+					af = af.Join(xfile.Fact{Res: lv, Except: uint16(r.Except)})
+				} else if isDirectSourceExpression(d, fc.lang) {
+					af = af.Join(xfile.Fact{Level: xfile.Strong})
+				}
+			case isDirectSourceExpression(d, fc.lang):
+				af = af.Join(xfile.Fact{Level: xfile.Strong})
+			}
+		}
+		visit(arg)
+		for _, d := range ir.Descendants(arg) {
+			visit(d)
+		}
+		facts = append(facts, af)
+	}
+	return sum.Apply(facts, true), true
+}
+
+// xfileCallTainted reports whether call node a, resolved by the view, yields
+// taint for this rule, and whether that taint is strong and cross-file.
+func (fc *fileCtx) xfileCallTainted(a *ir.IRNode, f rules.Filter, kind taint.SinkKind, kinded bool) (tainted, strong, cross bool) {
+	fact, ok := fc.xfileCallFact(a)
+	if !ok {
+		return false, false, false
+	}
+	lvl := fact.Level
+	if lvl < xfile.Weak && fact.Res >= xfile.Weak && taint.SinkKindSet(fact.Except) != taint.AllKinds &&
+		!residualCovers(taint.Residual{Except: taint.SinkKindSet(fact.Except)}, f, kind, kinded) {
+		lvl = fact.Res
+	}
+	if lvl < xfile.Weak {
+		return false, false, false
+	}
+	return true, lvl == xfile.Strong, fact.XFile && lvl == xfile.Strong
 }

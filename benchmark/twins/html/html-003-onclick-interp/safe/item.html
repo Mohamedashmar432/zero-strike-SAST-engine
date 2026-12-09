@@ -1,0 +1,11 @@
+<ul>
+  {% for item in items %}
+  <li><button class="pick" data-name="{{ item.name }}">Pick</button></li>
+  {% endfor %}
+</ul>
+<script src="/static/pick.js"></script>
+<script nonce="n">
+  document.querySelectorAll(".pick").forEach(function (b) {
+    b.addEventListener("click", function () { selectItem(b.dataset.name); });
+  });
+</script>

@@ -1,0 +1,4 @@
+id: xf-ts-nest-three-layers
+rules: [ZS-TS-043]
+cwes: [CWE-78]
+mechanism: xfile

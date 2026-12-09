@@ -1,0 +1,5 @@
+id: java-056-runtime-exec-weak-param-control
+rules: [ZS-JAVA-056]
+cwes: [CWE-78]
+mechanism: rule
+requires_mechanism: false

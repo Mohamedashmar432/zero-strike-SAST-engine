@@ -1,0 +1,7 @@
+const express = require('express');
+const run = require('./lib/run');
+const app = express();
+
+app.get('/x', (req, res) => {
+  res.send(run.runSvc('status'));
+});

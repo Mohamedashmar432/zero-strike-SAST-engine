@@ -28,6 +28,7 @@ references:
 tags: [prototype-pollution, injection, lodash]
 match:
   kind: call
+  any_callee: true
   filters:
     - callee_resolved: true
     - any_of:

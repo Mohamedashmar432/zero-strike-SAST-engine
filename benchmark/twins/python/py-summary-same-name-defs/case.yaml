@@ -1,0 +1,7 @@
+id: py-summary-same-name-defs
+rules: [ZS-PY-031]
+cwes: [CWE-78]
+mechanism: summary
+known_gap:
+  reason: "constant-returning helpers and constant tables are not resolved before WP8; the safe side still fires at baseline"
+  ticket: WP8

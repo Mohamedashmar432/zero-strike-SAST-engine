@@ -1,0 +1,4 @@
+id: js-send-encodeuri-inline
+rules: [ZS-JS-003]
+cwes: [CWE-79]
+mechanism: sanitizer:encodeuricomponent-send

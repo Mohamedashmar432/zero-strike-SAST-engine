@@ -1,0 +1,4 @@
+id: js-190-zipslip-loader
+rules: [ZS-JS-190, ZS-JS-091]
+cwes: [CWE-22]
+mechanism: rule

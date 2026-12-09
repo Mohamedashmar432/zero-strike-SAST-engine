@@ -1,0 +1,4 @@
+id: go-050-zip-slip-loader
+rules: [ZS-GO-050]
+cwes: [CWE-22]
+mechanism: rule

@@ -1,0 +1,4 @@
+id: js-188-ldap-loader
+rules: [ZS-JS-188]
+cwes: [CWE-90]
+mechanism: rule

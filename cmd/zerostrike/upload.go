@@ -84,7 +84,7 @@ func uploadCmd() *cobra.Command {
 				}
 			}
 
-			if code := decideExitCode(0, jsonErr != nil); code != 0 {
+			if code := decideExitCode(nil, "", jsonErr != nil); code != 0 {
 				os.Exit(code)
 			}
 			return nil

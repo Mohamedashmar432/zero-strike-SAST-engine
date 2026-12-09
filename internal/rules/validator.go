@@ -88,6 +88,10 @@ func (v *defaultValidator) Validate(rule *Rule) []string {
 		}
 	}
 
+	if rule.SinkKind != "" && !validSinkKinds[strings.ToLower(strings.TrimSpace(rule.SinkKind))] {
+		errs = append(errs, fmt.Sprintf("sink_kind: unknown value %q", rule.SinkKind))
+	}
+
 	errs = append(errs, validateFilterRegexes(rule.Match.Filters, "match.filters")...)
 	for i, f := range rule.Match.Filters {
 		if f.LHSFlowsToCall != "" {
@@ -241,4 +245,12 @@ func validateFilterRegexes(fs []Filter, at string) []string {
 		}
 	}
 	return errs
+}
+
+// validSinkKinds are the accepted sink_kind values (see internal/analyzer/taint).
+var validSinkKinds = map[string]bool{
+	"sql": true, "shell": true, "path": true, "html": true, "url": true,
+	"code": true, "ldap": true, "xpath": true, "nosql": true, "log": true,
+	"redirect": true, "template": true, "deserialization": true, "header": true,
+	"none": true,
 }

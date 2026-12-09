@@ -75,16 +75,39 @@ func buildUploadJSON(rep *report.Report) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// parseFailOnEvidence validates a --fail-on-evidence value: empty (today's behaviour),
+// matched, data-flow or cross-file-flow. Anything else is a usage error.
+func parseFailOnEvidence(raw string) (string, error) {
+	switch raw {
+	case "", core.EvidenceMatched, core.EvidenceDataFlow, core.EvidenceCrossFile:
+		return raw, nil
+	default:
+		return "", fmt.Errorf("unsupported --fail-on-evidence %q (supported: matched, data-flow, cross-file-flow)", raw)
+	}
+}
+
 // decideExitCode is scan's post-run exit-code precedence rule: an upload
 // failure (2) takes precedence over findings-found (1). The local report
 // file already shows findings either way, but an upload failure is the one
 // outcome the user has no other way to notice, so it must not be masked.
-func decideExitCode(findingsCount int, uploadFailed bool) int {
+//
+// failOnEvidence "" keeps the historic rule (any finding exits 1). Otherwise exit 1 only when
+// some finding's evidence rank is at least the flag's; an unlabelled finding counts as matched.
+func decideExitCode(findings []core.Finding, failOnEvidence string, uploadFailed bool) int {
 	if uploadFailed {
 		return 2
 	}
-	if findingsCount > 0 {
-		return 1
+	if failOnEvidence == "" {
+		if len(findings) > 0 {
+			return 1
+		}
+		return 0
+	}
+	min := core.EvidenceRank(failOnEvidence)
+	for i := range findings {
+		if core.EvidenceRank(findings[i].Metadata[core.EvidenceMetaKey]) >= min {
+			return 1
+		}
 	}
 	return 0
 }

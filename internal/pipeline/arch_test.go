@@ -19,6 +19,9 @@ func TestImportDAG(t *testing.T) {
 		{"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/ir", "/engine"},
 		{"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/ir", "/pipeline"},
 		{"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/analyzer", "/pipeline"},
+		{"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/xfile", "/analyzer"},
+		{"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/xfile", "/engine"},
+		{"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/xfile", "/scanner"},
 	}
 	for _, tc := range cases {
 		tc := tc

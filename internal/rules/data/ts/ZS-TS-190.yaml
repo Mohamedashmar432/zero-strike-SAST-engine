@@ -28,6 +28,7 @@ references:
 tags: [ssti, injection, template-engine]
 match:
   kind: call
+  any_callee: true
   filters:
     - any_of:
         - callee_canonical: "^(ejs\\.compile|pug\\.(compile|compileClient|compileClientWithDependenciesTracked)|dot\\.(template|compile)|nunjucks\\.compile|handlebars\\.precompile|eta\\.(compile|renderString|renderStringAsync))$"

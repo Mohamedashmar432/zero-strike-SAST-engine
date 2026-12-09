@@ -25,6 +25,21 @@ func New(_ []*rules.Rule, _ string, _ cache.FindingCache, _ cache.ASTCache, _ bo
 	return &SASTScanner{}
 }
 
+// Options mirrors the cgo build's Options so callers compile under either tag.
+type Options struct {
+	// Precision is "" or "default" (precision on) or "legacy".
+	Precision string
+	// CrossFile mirrors the cgo build; ignored.
+	CrossFile bool
+	// Summaries mirrors the cgo build; ignored.
+	Summaries cache.SummaryCache
+}
+
+// NewWithOptions is accepted and ignored, like New.
+func NewWithOptions(_ []*rules.Rule, _ string, _ cache.FindingCache, _ cache.ASTCache, _ bool, _ int, _ Options) *SASTScanner {
+	return &SASTScanner{}
+}
+
 // Frameworks is always empty: this build detects nothing.
 func (s *SASTScanner) Frameworks() []fwdetect.Summary { return nil }
 

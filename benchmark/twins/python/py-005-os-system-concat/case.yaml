@@ -1,0 +1,4 @@
+id: py-005-os-system-concat
+rules: [ZS-PY-005]
+cwes: [CWE-78]
+mechanism: rule

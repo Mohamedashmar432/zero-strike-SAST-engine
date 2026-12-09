@@ -1,0 +1,5 @@
+id: py-test-role-pytest
+rules: [ZS-PY-031]
+cwes: [CWE-78]
+mechanism: test-role
+requires_mechanism: false

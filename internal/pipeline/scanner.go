@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strings"
 
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/cache"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/core"
@@ -24,6 +26,7 @@ import (
 	iocscan "github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/scanner/ioc"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/scanner/secrets"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/version"
+	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/xfile"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/walker"
 )
 
@@ -99,11 +102,24 @@ func New(cfg ScanConfig) (*ScanPipeline, error) {
 		ruleSetHash = hex.EncodeToString(sum[:])
 	}
 
-	findingCache, astCache := openCache(cfg, ruleSetHash)
+	if len(cfg.DisabledRules) > 0 || cfg.Precision != "" {
+		disabled := append([]string(nil), cfg.DisabledRules...)
+		sort.Strings(disabled)
+		sum := sha256.Sum256([]byte(ruleSetHash + "|disabled|" + strings.Join(disabled, ",") + "|precision|" + cfg.Precision))
+		ruleSetHash = hex.EncodeToString(sum[:])
+	}
+
+	crossFile := cfg.CrossFile == "on" && cfg.Precision != "legacy"
+	if crossFile {
+		sum := sha256.Sum256([]byte(ruleSetHash + "|xfile|on"))
+		ruleSetHash = hex.EncodeToString(sum[:])
+	}
+
+	findingCache, astCache, summaryCache := openCache(cfg, ruleSetHash)
 
 	var scanners []scanner.Scanner
 	var sca *scascan.SCAScanner
-	sastScanner := sast.New(allRules, cfg.RootPath, findingCache, astCache, cfg.EnableGraphs, cfg.WorkerCount)
+	sastScanner := sast.NewWithOptions(allRules, cfg.RootPath, findingCache, astCache, cfg.EnableGraphs, cfg.WorkerCount, sast.Options{Precision: cfg.Precision, CrossFile: crossFile, Summaries: summaryCache})
 	scanners = append(scanners, sastScanner)
 	if cfg.EnableSecrets {
 		scanners = append(scanners, secrets.New())
@@ -167,14 +183,14 @@ func loadAllRules(cfg ScanConfig) ([]*rules.Rule, error) {
 		all = append(all, rs...)
 	}
 	if cfg.ExtraRulesDir == "" {
-		return all, nil
+		return dropDisabled(all, cfg.DisabledRules), nil
 	}
 
 	seen := make(map[string]bool, len(all))
 	for _, r := range all {
 		seen[r.ID] = true
 	}
-	extra, err := rules.NewLoader(os.DirFS(cfg.ExtraRulesDir)).LoadDir(".")
+	extra, err := rules.NewLoaderWithOptions(os.DirFS(cfg.ExtraRulesDir), rules.LoaderOptions{AllowUnknownFields: true, Warnf: func(f string, a ...any) { fmt.Fprintf(os.Stderr, "warning: "+f+"\n", a...) }}).LoadDir(".")
 	if err != nil {
 		return nil, fmt.Errorf("extra rules %s: %w", cfg.ExtraRulesDir, err)
 	}
@@ -184,7 +200,25 @@ func loadAllRules(cfg ScanConfig) ([]*rules.Rule, error) {
 		}
 		seen[r.ID] = true
 	}
-	return append(all, extra...), nil
+	return dropDisabled(append(all, extra...), cfg.DisabledRules), nil
+}
+
+// dropDisabled removes rules whose ID is in disabled (ScanConfig.DisabledRules).
+func dropDisabled(all []*rules.Rule, disabled []string) []*rules.Rule {
+	if len(disabled) == 0 {
+		return all
+	}
+	skip := make(map[string]bool, len(disabled))
+	for _, id := range disabled {
+		skip[id] = true
+	}
+	kept := make([]*rules.Rule, 0, len(all))
+	for _, r := range all {
+		if !skip[r.ID] {
+			kept = append(kept, r)
+		}
+	}
+	return kept
 }
 
 // rulesFS returns the fs.FS to load rules from.
@@ -212,9 +246,9 @@ func ruleDirsFor(cfg ScanConfig) []string {
 // the same principle already applied to cache reads/writes inside the SAST
 // scanner (see internal/scanner/sast/sast.go): a scan must always be able
 // to proceed without a working cache, just slower.
-func openCache(cfg ScanConfig, ruleSetHash string) (cache.FindingCache, cache.ASTCache) {
+func openCache(cfg ScanConfig, ruleSetHash string) (cache.FindingCache, cache.ASTCache, cache.SummaryCache) {
 	if cfg.NoCache {
-		return cache.NoopCache{}, cache.NoopASTCache{}
+		return cache.NoopCache{}, cache.NoopASTCache{}, cache.NoopSummaryCache{}
 	}
 
 	cacheRoot := filepath.Join(cfg.RootPath, ".zerostrike", "cache")
@@ -223,11 +257,12 @@ func openCache(cfg ScanConfig, ruleSetHash string) (cache.FindingCache, cache.AS
 		EngineVersion:   version.CacheKey(),
 		RuleSetHash:     ruleSetHash,
 		IRSchemaVersion: ir.SchemaVersion,
+		SummarySchemaVersion: xfile.SchemaVersion,
 	})
 	if err != nil {
-		return cache.NoopCache{}, cache.NoopASTCache{}
+		return cache.NoopCache{}, cache.NoopASTCache{}, cache.NoopSummaryCache{}
 	}
-	return mgr.Findings, mgr.AST
+	return mgr.Findings, mgr.AST, mgr.Summaries
 }
 
 // excludeNonSecurityTiers drops findings outside the security tier, counting
@@ -352,7 +387,16 @@ func (p *ScanPipeline) Run(ctx context.Context) (*ScanResult, error) {
 		}
 	}
 
-	all := p.dedup.Deduplicate(p.collector.All())
+	collected := p.collector.All()
+	findings.SortStable(collected)
+	sort.SliceStable(result.Diagnostics, func(i, j int) bool {
+		a, b := result.Diagnostics[i], result.Diagnostics[j]
+		if a.File != b.File {
+			return a.File < b.File
+		}
+		return a.Message < b.Message
+	})
+	all := p.dedup.Deduplicate(collected)
 
 	if !p.config.IncludeHardening {
 		all = excludeNonSecurityTiers(all, &result)

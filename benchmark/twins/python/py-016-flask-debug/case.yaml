@@ -1,0 +1,4 @@
+id: py-016-flask-debug
+rules: [ZS-PY-016]
+cwes: [CWE-489]
+mechanism: rule

@@ -129,6 +129,20 @@ func csharpCalleeSource(n *ir.IRNode) string {
 	}
 }
 
+// javaChainedCalleeSource is the callee as written when it contains a call
+// receiver (Runtime.getRuntime().exec, conn.createStatement().executeUpdate,
+// response.getWriter().println). The Java IR callee text drops a call
+// receiver, so those render as the bare method name; callee_pattern needs the
+// receiver to tell them apart. Empty for an ordinary dotted callee, so rules
+// that never reference a chained receiver behave exactly as before.
+func javaChainedCalleeSource(n *ir.IRNode) string {
+	raw, _ := n.Attrs["callee_src"].(string)
+	if !strings.Contains(raw, "(") {
+		return ""
+	}
+	return raw
+}
+
 func isLeaf(n *ir.IRNode) bool { return len(n.Children) == 0 }
 
 // jsExprText renders an expression node as dotted text in the jsCalleeText
@@ -589,7 +603,8 @@ func (fc *fileCtx) subtreeTainted(n *ir.IRNode, realOnly bool) bool {
 func (fc *fileCtx) evalJSFilters(f rules.Filter, n *ir.IRNode) bool {
 	if f.CalleePattern != "" {
 		if n.Kind != ir.NodeKindCall || !(regexMatches(f.CalleePattern, fc.callee(n)) ||
-			((fc.lang == core.LangCSharp || fc.lang == core.LangPHP) && regexMatches(f.CalleePattern, csharpCalleeSource(n)))) {
+			((fc.lang == core.LangCSharp || fc.lang == core.LangPHP) && regexMatches(f.CalleePattern, csharpCalleeSource(n))) ||
+			(fc.lang == core.LangJava && regexMatches(f.CalleePattern, javaChainedCalleeSource(n)))) {
 			return false
 		}
 	}

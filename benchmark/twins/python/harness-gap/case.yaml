@@ -1,0 +1,6 @@
+id: harness-py-gap
+rules: [ZS-PY-001]
+mechanism: rule
+known_gap:
+  reason: "ZS-PY-001 flags eval of a constant (harness self-test)"
+  ticket: HARNESS-1

@@ -1,0 +1,30 @@
+id: ZS-JAVA-060
+lifecycle: released
+# Proof-gated (Phase 2 WP3, owner decision D1): none (JAVA-013 covers out.println)
+# fires only on a real request source in the same file or on taint the cross-file fixpoint proved strong
+# (require_real_source), never on the weak seeding of every parameter.
+name: Servlet getWriter() Chained Output XSS (Real Source)
+version: "1.0.0"
+language: java
+category: xss
+severity: high
+confidence: medium
+cwe:
+  - CWE-79
+owasp:
+  - "A05:2025"
+rationale: |
+  Writing a request-derived value through the servlet response writer puts it into the HTML body, where attacker-controlled markup executes in the page's origin unless HTML-escaped first.
+description: |
+  response.getWriter().println()/print()/write() and similar chained calls receive a value built from a real request source or proven strong cross-file taint (JAVA-013 covers the out.println form).
+message: "getWriter() output written with request input — HTML-escape the value first"
+references:
+  - https://owasp.org/www-community/attacks/xss/
+tags: [xss, injection, servlet]
+match:
+  kind: call
+  callee_pattern: 'getWriter\(\)\.(println|print|write|append|format|printf)$'
+  filters:
+    - tainted_argument: true
+      require_real_source: true
+fix_suggestion: "HTML-escape the value (for example Encode.forHtml()) before writing it."

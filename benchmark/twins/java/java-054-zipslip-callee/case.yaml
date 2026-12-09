@@ -1,0 +1,4 @@
+id: java-054-zipslip-callee
+rules: [ZS-JAVA-054]
+cwes: [CWE-22]
+mechanism: rule

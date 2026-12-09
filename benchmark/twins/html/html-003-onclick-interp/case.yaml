@@ -1,0 +1,4 @@
+id: html-003-onclick-interp
+rules: [ZS-HTML-003]
+cwes: [CWE-79]
+mechanism: rule

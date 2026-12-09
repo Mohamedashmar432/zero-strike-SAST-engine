@@ -14,7 +14,7 @@ cases:
   - file: cases/ZS-IOC-001/pos-composer-post-install/composer.json
     expect: [{rule_id: ZS-IOC-001, min_count: 1}]
   - file: cases/ZS-IOC-001/pos-setup-py-install-class/setup.py
-    expect: [{rule_id: ZS-IOC-001, min_count: 1}, {rule_id: ZS-PY-005, min_count: 1}]
+    expect: [{rule_id: ZS-IOC-001, min_count: 1}]
   - file: cases/ZS-IOC-001/neg-postinstall-node-gyp/package.json
     expect: []
   - file: cases/ZS-IOC-001/neg-prepare-husky/package.json

@@ -1,0 +1,4 @@
+id: java-guard-matches-else-branch
+rules: [ZS-JAVA-001]
+cwes: [CWE-89]
+mechanism: guard:matches-digits

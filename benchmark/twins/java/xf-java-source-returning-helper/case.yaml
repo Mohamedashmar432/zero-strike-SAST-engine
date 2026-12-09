@@ -1,0 +1,4 @@
+id: xf-java-source-returning-helper
+rules: [ZS-JAVA-006]
+cwes: [CWE-22]
+mechanism: xfile

@@ -28,6 +28,7 @@ references:
 tags: [ssrf, httpx]
 match:
   kind: call
+  any_callee: true
   filters:
     - any_of:
         - callee_pattern: "^httpx\\.(get|post|put|patch|delete|head|options)$"

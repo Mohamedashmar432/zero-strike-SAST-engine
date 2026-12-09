@@ -1,0 +1,5 @@
+id: java-059-jdbctemplate-weak-param-control
+rules: [ZS-JAVA-059]
+cwes: [CWE-89]
+mechanism: rule
+requires_mechanism: false

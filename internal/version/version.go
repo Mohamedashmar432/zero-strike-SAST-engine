@@ -57,7 +57,15 @@ var Version = "dev"
 //	10 - ZS-CS-049 retired on production false-positive evidence
 //	11 - ZS-JS-065, ZS-PY-046, ZS-JS-024, ZS-TS-035 retired on production
 //	    false-positive evidence
-const MatchSemanticsRevision = 11
+//	12 - match-level callee_pattern honoured (ZS-JAVA-052, -054, ZS-GO-050, -051,
+//	    ZS-JS-188, -190, ZS-TS-189, -191); strict rule decoding
+//	13 - Phase 1 precision: per-sink-kind sanitizer catalogue, inline sanitizers,
+//	    residual taint, branch guards, constant summaries/tables, content test
+//	    role, evidence labels
+//	14 - Phase 2: opt-in two-pass cross-file scan (summaries, resolvers,
+//	    incoming-parameter seeding), proof-gated sink rules ZS-PY-186, ZS-JS-191,
+//	    ZS-JS-192, ZS-TS-192, ZS-JAVA-056..060, taint check on ZS-PY-005
+const MatchSemanticsRevision = 14
 
 // CacheKey returns the identity the finding and IR caches must key on, pairing
 // the release version with the matching-semantics revision so that either one

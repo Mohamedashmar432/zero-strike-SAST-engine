@@ -1,0 +1,4 @@
+id: js-191-exec-concat
+rules: [ZS-JS-191]
+cwes: [CWE-78]
+mechanism: rule

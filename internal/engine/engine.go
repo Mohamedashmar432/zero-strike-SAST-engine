@@ -24,6 +24,9 @@ type MatchResult struct {
 	// Occurrences is the number of identical calls folded into this match by
 	// a rule with AggregateIdenticalCalls (0 or 1 means a single call).
 	Occurrences int
+	// CrossFile is set when the taint that satisfied a taint-gated filter came
+	// through the cross-file view (a strong fact only; weak stays "matched").
+	CrossFile bool
 }
 
 // Project provides cross-file context for multi-file analysis (nil in Sprint 1–2).
@@ -126,6 +129,9 @@ type MatchContext struct {
 	// confidence (internal/fwdetect). A rule with a frameworks list applies
 	// only when one of them is here.
 	Frameworks []string
+	// Source is the raw bytes of the file being matched. Guards read condition
+	// polarity from it. Nil for embedded HTML scripts (guards stay off there).
+	Source []byte
 }
 
 // anyFramework reports whether any of want is in have.
@@ -148,7 +154,10 @@ type Engine interface {
 // New returns the default Engine implementation.
 func New() Engine { return &defaultEngine{} }
 
-type defaultEngine struct{}
+// NewWithOptions returns the default Engine configured with opts.
+func NewWithOptions(opts Options) Engine { return &defaultEngine{opts: opts} }
+
+type defaultEngine struct{ opts Options }
 
 // Match walks the IR once, dispatching only indexed rules per node kind/callee.
 func (e *defaultEngine) Match(_ context.Context, mc *MatchContext) ([]MatchResult, error) {
@@ -162,6 +171,14 @@ func (e *defaultEngine) Match(_ context.Context, mc *MatchContext) ([]MatchResul
 	}
 	fc := newFileCtx(mc.File.IR, taintedVars, mc.File.WeakTaintVars, mc.File.PathSafeVars, mc.File.ParamsOnlyVars)
 	fc.sqlSafe = mc.File.SQLSafeVars
+	fc.residual = mc.File.ResidualTaint
+	fc.opts = e.opts
+	fc.src = mc.Source
+	fc.constTables = mc.File.ConstTables
+	if !e.opts.Legacy && mc.File.XFile != nil {
+		fc.view = mc.File.XFile
+		fc.xvars = mc.File.XFileVars
+	}
 	var out []MatchResult
 	// reported tracks rules with OncePerFile that have already matched here.
 	reported := map[*rules.Rule]bool{}
@@ -200,6 +217,7 @@ func (e *defaultEngine) Match(_ context.Context, mc *MatchContext) ([]MatchResul
 		if r.OncePerFile && reported[r] {
 			return
 		}
+		fc.cross = false
 		if matchNode(r.Match, n, fc) {
 			if r.OncePerFile {
 				reported[r] = true
@@ -230,7 +248,7 @@ func (e *defaultEngine) Match(_ context.Context, mc *MatchContext) ([]MatchResul
 				}
 				firstIdentical[r][key] = len(out)
 			}
-			out = append(out, MatchResult{Rule: r, Node: node, TaintedVar: taintedIdentifierFor(r.Match, n, taintedVars, fileLang)})
+			out = append(out, MatchResult{Rule: r, Node: node, TaintedVar: taintedIdentifierFor(r.Match, n, taintedVars, fileLang), CrossFile: fc.cross})
 		}
 	}
 
@@ -475,7 +493,15 @@ func evalFilter(f rules.Filter, n *ir.IRNode, fc *fileCtx) bool {
 		}
 	}
 	if f.TaintedArgument {
+		kind, kinded := taint.ParseSinkKind(f.SinkKind)
+		kinded = kinded && kind != taint.KindNone
 		isTainted := func(a *ir.IRNode) bool {
+			if !fc.opts.Legacy && fc.underCatalogSanitizer(a, n, f, kind, kinded) {
+				return false
+			}
+			if !fc.opts.Legacy && fc.guardsClean(a, n, kind, kinded) {
+				return false
+			}
 			if f.HonorPathSanitizers && ((a.Kind == ir.NodeKindIdentifier && fc.pathSafe[a.Text]) || underPathSanitizer(a, n, fc.lang)) {
 				return false
 			}
@@ -491,17 +517,42 @@ func evalFilter(f rules.Filter, n *ir.IRNode, fc *fileCtx) bool {
 			if f.ExcludeBareParameter && a.Kind == ir.NodeKindIdentifier && fc.isBareParameterArg(n, a) {
 				return false
 			}
+			if !fc.opts.Legacy && a.Kind == ir.NodeKindIdentifier && !taintedVars[a.Text] {
+				// Neutralized by a sanitizer for some other kind of sink only:
+				// still attacker-influenced for this one.
+				if r, ok := fc.residual[a.Text]; ok && !residualCovers(r, f, kind, kinded) {
+					return !f.RequireRealSource || !r.Weak
+				}
+			}
 			if a.Kind == ir.NodeKindIdentifier && taintedVars[a.Text] {
 				// require_real_source rejects taint that exists only because
 				// every function parameter is seeded untrusted. See
 				// taint.Result.Weak: without this, any helper that takes an
 				// argument looks attacker-controlled, which is what made
 				// setTimeout/fetch/RegExp fire on ordinary React code.
-				return !f.RequireRealSource || !weak[a.Text]
+				ok := !f.RequireRealSource || !weak[a.Text]
+				if ok && !weak[a.Text] && fc.xvars[a.Text] {
+					fc.cross = true
+				}
+				return ok
 			}
 			// An inline source expression (sink(req.query.x)) matched a real
 			// source pattern by definition, so it is never weak.
-			return isDirectSourceExpression(a, lang)
+			if isDirectSourceExpression(a, lang) {
+				return true
+			}
+			// A call the cross-file view resolves is tainted when its summary
+			// applied to the arguments gives taint (strong only under
+			// require_real_source).
+			if fc.view != nil && a.Kind == ir.NodeKindCall {
+				if t, strong, cross := fc.xfileCallTainted(a, f, kind, kinded); t && (strong || !f.RequireRealSource) {
+					if cross {
+						fc.cross = true
+					}
+					return true
+				}
+			}
+			return false
 		}
 		scan := anyArgument
 		switch {
@@ -566,7 +617,7 @@ func evalFilter(f rules.Filter, n *ir.IRNode, fc *fileCtx) bool {
 		}
 	}
 	if f.TaintedRHS {
-		if !rhsIsTainted(n, taintedVars, weak, f.RequireRealSource, lang) {
+		if !rhsIsTainted(n, taintedVars, weak, f.RequireRealSource, lang, fc.rhsResidual(f)) {
 			return false
 		}
 	}
@@ -857,14 +908,22 @@ func anyExceptHandler(n *ir.IRNode, pred func(ir.ExceptHandler) bool) bool {
 // contains an identifier present in taintedVars, or a source pattern matched
 // directly inline (element.innerHTML = req.body.x, with no intervening
 // assignment to a named variable — see isDirectSourceExpression).
-func rhsIsTainted(n *ir.IRNode, taintedVars, weak map[string]bool, requireRealSource bool, lang core.Language) bool {
+func rhsIsTainted(n *ir.IRNode, taintedVars, weak map[string]bool, requireRealSource bool, lang core.Language, residual func(name string) (weak, ok bool)) bool {
 	if n.Kind != ir.NodeKindAssignment || len(n.Children) == 0 {
 		return false
 	}
 	// strongly reports whether an identifier's taint counts under this
 	// filter's require_real_source setting — see taint.Result.Weak.
 	strongly := func(name string) bool {
-		return taintedVars[name] && (!requireRealSource || !weak[name])
+		if taintedVars[name] {
+			return !requireRealSource || !weak[name]
+		}
+		if residual != nil {
+			if w, ok := residual(name); ok {
+				return !requireRealSource || !w
+			}
+		}
+		return false
 	}
 	rhs := n.Children[len(n.Children)-1]
 	if rhs.Kind == ir.NodeKindIdentifier && strongly(rhs.Text) {

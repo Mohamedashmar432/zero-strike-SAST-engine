@@ -1,0 +1,4 @@
+id: js-015-redirect-encodeuri
+rules: [ZS-JS-015]
+cwes: [CWE-601]
+mechanism: sanitizer:encodeuricomponent-redirect

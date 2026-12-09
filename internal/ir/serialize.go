@@ -8,7 +8,9 @@ import "github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/core"
 // removed, renamed, or its meaning changes) - the AST cache stores this
 // value alongside cached IR and invalidates on a mismatch rather than risk
 // deserializing stale/incompatible IR.
-const SchemaVersion = 3
+// Version 4 (Phase 2): cross-file IR attributes (import_bindings, all_names,
+// param_defaults, exports, implements, field_types, param_modifiers).
+const SchemaVersion = 4
 
 // SerialNode is the flat, JSON-serializable form of one IRNode, used by the
 // AST cache to persist parsed IR across scan runs. Unlike IRNode, it has no
@@ -168,6 +170,13 @@ func restoreAttrs(attrs map[string]any) map[string]any {
 			out[k] = coerceStringSlice(v)
 		}
 	}
+	// Phase 2 cross-file attributes (WP2a/b/c).
+	for _, k := range []string{"import_bindings", "all_names", "param_defaults", "exports", "implements", "field_types", "param_modifiers"} {
+		if v, ok := out[k]; ok {
+			out[k] = coerceStringSlice(v)
+		}
+	}
+	// end Phase 2 cross-file attributes
 	if v, ok := out["import_aliases"]; ok {
 		out["import_aliases"] = coerceStringMap(v)
 	}

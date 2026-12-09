@@ -1,0 +1,4 @@
+id: xf-py-star-import-no-all
+rules: [ZS-PY-004]
+cwes: [CWE-89]
+mechanism: xfile

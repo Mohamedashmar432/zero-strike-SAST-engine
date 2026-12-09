@@ -85,7 +85,21 @@ func BuildFinding(result engine.MatchResult, mc *engine.MatchContext, source []b
 		message += fmt.Sprintf(" (%d identical calls in this file)", result.Occurrences)
 	}
 
-	return core.Finding{
+	// Evidence: data-flow only when a tainted identifier satisfied a taint-gated filter and its
+	// taint is not purely parameter-seeded. Inline source expressions never enter the weak map.
+	// Everything else is "matched". There is deliberately no "verified" level.
+	evidenceLevel := core.EvidenceMatched
+	if result.TaintedVar != "" && (mc.File == nil || !mc.File.WeakTaintVars[result.TaintedVar]) {
+		evidenceLevel = core.EvidenceDataFlow
+	}
+	// A flow whose deciding taint crossed a file boundary (the engine only sets
+	// CrossFile for strong taint) is reported as cross-file-flow; weak
+	// cross-file taint stays "matched".
+	if result.CrossFile && (result.TaintedVar == "" || (mc.File != nil && !mc.File.WeakTaintVars[result.TaintedVar])) {
+		evidenceLevel = core.EvidenceCrossFile
+	}
+
+	f := core.Finding{
 		ID:           uuid.New().String(),
 		RuleID:       result.Rule.ID,
 		RuleName:     result.Rule.Name,
@@ -107,6 +121,8 @@ func BuildFinding(result engine.MatchResult, mc *engine.MatchContext, source []b
 		TaintContext: taintCtx,
 		Tier:         result.Rule.Tier,
 	}
+	core.SetEvidence(&f, evidenceLevel)
+	return f
 }
 
 // BuildSecretFinding constructs a core.Finding for a detected secret.

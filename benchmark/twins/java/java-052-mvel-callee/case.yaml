@@ -1,0 +1,4 @@
+id: java-052-mvel-callee
+rules: [ZS-JAVA-052]
+cwes: [CWE-94]
+mechanism: rule

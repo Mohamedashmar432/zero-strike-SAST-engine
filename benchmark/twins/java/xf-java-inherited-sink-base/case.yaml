@@ -1,0 +1,4 @@
+id: xf-java-inherited-sink-base
+rules: [ZS-JAVA-001]
+cwes: [CWE-89]
+mechanism: xfile

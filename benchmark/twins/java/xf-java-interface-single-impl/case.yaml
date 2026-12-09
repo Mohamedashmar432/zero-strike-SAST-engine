@@ -1,0 +1,7 @@
+id: xf-java-interface-single-impl
+rules: [ZS-JAVA-001]
+cwes: [CWE-89]
+mechanism: xfile
+known_gap:
+  reason: "cross-file resolver not built"
+  ticket: WP8

@@ -1,0 +1,4 @@
+id: php-get-mysqli-query
+rules: [ZS-PHP-002]
+cwes: [CWE-89]
+mechanism: rule

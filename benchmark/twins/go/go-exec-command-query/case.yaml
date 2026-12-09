@@ -1,0 +1,4 @@
+id: go-exec-command-query
+rules: [ZS-GO-001]
+cwes: [CWE-78]
+mechanism: rule

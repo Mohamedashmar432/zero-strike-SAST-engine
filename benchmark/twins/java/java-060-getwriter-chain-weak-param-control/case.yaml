@@ -1,0 +1,5 @@
+id: java-060-getwriter-chain-weak-param-control
+rules: [ZS-JAVA-060]
+cwes: [CWE-79]
+mechanism: rule
+requires_mechanism: false

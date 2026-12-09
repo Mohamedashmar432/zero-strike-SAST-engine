@@ -506,3 +506,6 @@ cases:
   - file: cases/fw_nestjs_safe_helper.ts
     language: typescript
     expect: []
+  - file: cases/vuln_sqli_db_query_real_source.ts
+    language: typescript
+    expect: [{rule_id: ZS-TS-192, min_count: 1}]

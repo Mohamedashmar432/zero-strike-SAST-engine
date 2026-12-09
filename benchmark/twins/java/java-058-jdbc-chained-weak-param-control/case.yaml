@@ -1,0 +1,5 @@
+id: java-058-jdbc-chained-weak-param-control
+rules: [ZS-JAVA-058]
+cwes: [CWE-89]
+mechanism: rule
+requires_mechanism: false

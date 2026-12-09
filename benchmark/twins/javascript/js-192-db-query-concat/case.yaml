@@ -1,0 +1,4 @@
+id: js-192-db-query-concat
+rules: [ZS-JS-192]
+cwes: [CWE-89]
+mechanism: rule

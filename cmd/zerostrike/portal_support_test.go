@@ -124,7 +124,7 @@ func TestDecideExitCode(t *testing.T) {
 		{3, true, 2},
 	}
 	for _, c := range cases {
-		if got := decideExitCode(c.findings, c.failed); got != c.want {
+		if got := decideExitCode(make([]core.Finding, c.findings), "", c.failed); got != c.want {
 			t.Errorf("decideExitCode(%d,%v) = %d, want %d", c.findings, c.failed, got, c.want)
 		}
 	}

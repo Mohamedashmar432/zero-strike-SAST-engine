@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"math"
+	"sort"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -548,9 +549,16 @@ func shannonEntropy(s string) float64 {
 		freq[r]++
 	}
 	n := float64(len([]rune(s)))
+	// Sum in rune order: map iteration order would change the last float bits
+	// between runs and break byte-identical output.
+	runeKeys := make([]rune, 0, len(freq))
+	for r := range freq {
+		runeKeys = append(runeKeys, r)
+	}
+	sort.Slice(runeKeys, func(i, j int) bool { return runeKeys[i] < runeKeys[j] })
 	var h float64
-	for _, c := range freq {
-		p := float64(c) / n
+	for _, r := range runeKeys {
+		p := float64(freq[r]) / n
 		h -= p * math.Log2(p)
 	}
 	return h

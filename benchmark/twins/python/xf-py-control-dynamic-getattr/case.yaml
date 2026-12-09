@@ -1,0 +1,8 @@
+id: xf-py-control-dynamic-getattr
+rules: [ZS-PY-004]
+cwes: [CWE-89]
+mechanism: xfile
+requires_mechanism: false
+known_gap:
+  reason: "unresolved getattr call must stay open: weak finding stays on, safe side stays flagged until openness is modelled"
+  ticket: WP9

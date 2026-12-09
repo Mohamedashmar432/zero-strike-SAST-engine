@@ -1,0 +1,7 @@
+id: xf-ts-param-property
+rules: [ZS-TS-043]
+cwes: [CWE-78]
+mechanism: xfile
+known_gap:
+  reason: "cross-file resolver not built"
+  ticket: WP7

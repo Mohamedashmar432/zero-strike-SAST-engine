@@ -34,4 +34,17 @@ type ScanConfig struct {
 	// pipeline counts every excluded finding per rule in
 	// ScanResult.TierExcluded / TierExcludedByRule.
 	IncludeHardening bool
+
+	// DisabledRules lists rule IDs dropped before validation. Test/benchmark
+	// harness only: there is deliberately no CLI flag for it.
+	DisabledRules []string
+
+	// Precision selects the precision behaviour: "" (current) or "legacy"
+	// (pre-precision semantics, used by the twin harness to prove that a
+	// mechanism earns its place). Harness only, no CLI flag.
+	Precision string
+
+	// CrossFile is "" / "off" (default) or "on": project-wide cross-file
+	// facts (Phase 2). "--precision legacy" forces it off.
+	CrossFile string
 }

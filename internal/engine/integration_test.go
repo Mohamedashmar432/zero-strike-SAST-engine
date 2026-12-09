@@ -86,7 +86,7 @@ func TestIntegration_SubprocessFiresZSPY003(t *testing.T) {
 
 func TestIntegration_OsSystemFiresZSPY005(t *testing.T) {
 	_, idx := loadPythonRules(t)
-	results := matchSource(t, idx, "import os\nos.system(cmd)\n")
+	results := matchSource(t, idx, "import os\ndef run(cmd):\n    os.system(cmd)\n")
 	if !hasRule(results, "ZS-PY-005") {
 		t.Error("expected ZS-PY-005 to fire on os.system() call")
 	}

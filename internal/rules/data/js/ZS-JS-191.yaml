@@ -1,0 +1,34 @@
+id: ZS-JS-191
+lifecycle: released
+# Proof-gated (Phase 2 WP3, owner decision D1): ZS-JS-012 (retired 2026-11-09, 20 of 20 findings false positive on weakly seeded parameters)
+# fires only on a real request source in the same file or on taint the cross-file fixpoint proved strong
+# (require_real_source), never on the weak seeding of every parameter.
+name: child_process exec() Command Injection (Real Source)
+version: "1.0.0"
+language: javascript
+category: command-injection
+severity: high
+confidence: medium
+cwe:
+  - CWE-78
+owasp:
+  - "A05:2025"
+rationale: |
+  The command string is run through a shell or executed directly, so attacker-controlled input can inject extra commands or arguments and run arbitrary programs with the privileges of the process.
+description: |
+  exec() resolved to child_process.exec is called with a command string built from a real request source or proven strong cross-file taint.
+message: "exec() called with a command string built from request input — command injection risk"
+references:
+  - https://owasp.org/www-community/attacks/SQL_Injection
+tags: [command-injection, child-process]
+match:
+  kind: call
+  callee: exec
+  callee_suffix: true
+  filters:
+    - callee_canonical: '^(child_process\.)?exec$'
+    - tainted_argument: true
+      tainted_argument_index: 0
+      require_real_source: true
+      exclude_bare_parameter: true
+fix_suggestion: "Use execFile()/spawn() with an argument array instead of a shell string, or strictly allowlist/validate the input."

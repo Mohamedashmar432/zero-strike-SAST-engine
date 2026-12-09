@@ -1,0 +1,8 @@
+id: xf-js-control-dynamic-require
+rules: [ZS-JS-045]
+cwes: [CWE-78]
+mechanism: xfile
+requires_mechanism: false
+known_gap:
+  reason: "require of a non-literal stays open: weak finding stays, safe side stays flagged until openness is modelled"
+  ticket: WP9

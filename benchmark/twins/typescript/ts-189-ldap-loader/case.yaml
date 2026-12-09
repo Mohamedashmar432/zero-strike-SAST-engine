@@ -1,0 +1,4 @@
+id: ts-189-ldap-loader
+rules: [ZS-TS-189]
+cwes: [CWE-90]
+mechanism: rule

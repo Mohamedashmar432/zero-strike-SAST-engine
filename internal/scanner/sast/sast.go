@@ -24,6 +24,7 @@ import (
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/rules"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/suppress"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/walker"
+	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/xfile"
 
 	// Blank imports run each language package's init() registration with
 	// langreg. Linking the (CGo) SAST scanner links its languages, so every
@@ -48,9 +49,15 @@ type SASTScanner struct {
 	astCache     cache.ASTCache
 	enableGraphs bool
 	workers      int
+	// legacy disables the precision refinements (Options.Precision == "legacy").
+	legacy bool
 	// fw holds the scan's manifest evidence and framework tallies; built by
 	// Scan from the file list, nil before the first Scan.
 	fw *fwdetect.Detector
+	// crossFile runs the two-pass cross-file pipeline (Phase 2); summaries
+	// caches pass-1 facts by content hash.
+	crossFile bool
+	summaries cache.SummaryCache
 }
 
 // New creates a SASTScanner from a pre-validated rule set. findingCache and
@@ -66,8 +73,27 @@ type SASTScanner struct {
 // container. Ignoring the flag here made --workers a no-op for the only stage
 // whose memory use it was meant to bound.
 func New(allRules []*rules.Rule, rootPath string, findingCache cache.FindingCache, astCache cache.ASTCache, enableGraphs bool, workers int) *SASTScanner {
+	return NewWithOptions(allRules, rootPath, findingCache, astCache, enableGraphs, workers, Options{})
+}
+
+// Options tunes the SAST scanner.
+type Options struct {
+	// Precision is "" or "default" (precision refinements on) or "legacy"
+	// (revision-12 behaviour).
+	Precision string
+	// CrossFile enables project-wide cross-file facts (Phase 2); off by default.
+	CrossFile bool
+	// Summaries caches cross-file facts by content hash; nil means no caching
+	// (--no-cache).
+	Summaries cache.SummaryCache
+}
+
+// NewWithOptions is New plus Options.
+func NewWithOptions(allRules []*rules.Rule, rootPath string, findingCache cache.FindingCache, astCache cache.ASTCache, enableGraphs bool, workers int, opts Options) *SASTScanner {
+	legacy := opts.Precision == "legacy"
 	return &SASTScanner{
-		eng:          engine.New(),
+		legacy:       legacy,
+		eng:          engine.NewWithOptions(engine.Options{Legacy: legacy}),
 		ruleIndex:    engine.BuildIndex(allRules),
 		det:          detector.NewDetector(),
 		rootPath:     rootPath,
@@ -75,6 +101,8 @@ func New(allRules []*rules.Rule, rootPath string, findingCache cache.FindingCach
 		astCache:     astCache,
 		enableGraphs: enableGraphs,
 		workers:      workers,
+		crossFile:    opts.CrossFile,
+		summaries:    opts.Summaries,
 	}
 }
 
@@ -109,11 +137,20 @@ func (s *SASTScanner) Scan(ctx context.Context, files []walker.FileEntry) ([]cor
 		diags []analyzer.Diagnostic
 	}
 
-	resultCh := make(chan fileResult, len(files))
+	results := make([]fileResult, len(files))
 
-	fileQueue := make(chan walker.FileEntry, len(files))
-	for _, f := range files {
-		fileQueue <- f
+	// Pass 1 (cross-file only): facts for every file, then resolve and solve.
+	// views stays nil when cross-file is off or no solver is wired, so pass 2
+	// is exactly the single-file path.
+	var views []xfile.FileView
+	var passDiags []analyzer.Diagnostic
+	if s.crossFileActive() {
+		views, passDiags = s.crossFilePass(ctx, files)
+	}
+
+	fileQueue := make(chan int, len(files))
+	for i := range files {
+		fileQueue <- i
 	}
 	close(fileQueue)
 
@@ -126,31 +163,32 @@ func (s *SASTScanner) Scan(ctx context.Context, files []walker.FileEntry) ([]cor
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for entry := range fileQueue {
+			for i := range fileQueue {
 				if ctx.Err() != nil {
 					return
 				}
-				fs, diags := s.processFile(ctx, entry)
-				resultCh <- fileResult{fs: fs, diags: diags}
+				var view xfile.FileView
+				if views != nil {
+					view = views[i]
+				}
+				fs, diags := s.processFile(ctx, files[i], view)
+				results[i] = fileResult{fs: fs, diags: diags}
 			}
 		}()
 	}
+	wg.Wait()
 
-	go func() {
-		wg.Wait()
-		close(resultCh)
-	}()
-
+	// Flatten in input order, never arrival order.
 	var allFindings []core.Finding
-	var allDiags []analyzer.Diagnostic
-	for r := range resultCh {
+	allDiags := passDiags
+	for _, r := range results {
 		allFindings = append(allFindings, r.fs...)
 		allDiags = append(allDiags, r.diags...)
 	}
 	return allFindings, allDiags, nil
 }
 
-func (s *SASTScanner) processFile(ctx context.Context, entry walker.FileEntry) ([]core.Finding, []analyzer.Diagnostic) {
+func (s *SASTScanner) processFile(ctx context.Context, entry walker.FileEntry, view xfile.FileView) ([]core.Finding, []analyzer.Diagnostic) {
 	source, err := os.ReadFile(entry.Path)
 	if err != nil {
 		return nil, nil
@@ -165,6 +203,13 @@ func (s *SASTScanner) processFile(ctx context.Context, entry walker.FileEntry) (
 	var detected []fwdetect.Detected
 	if lang.IsKnown() && s.fw != nil {
 		detected = s.fw.Detect(entry.Path, lang, source)
+	}
+
+	// A cached finding set is valid only for the same cross-file dependency
+	// digest ("" when cross-file is off for the file).
+	digest := ""
+	if view != nil {
+		digest = view.DepsDigest()
 	}
 
 	// Finding-cache check: on a hit, skip language detection, parsing,
@@ -182,7 +227,7 @@ func (s *SASTScanner) processFile(ctx context.Context, entry walker.FileEntry) (
 	// This is safe because ID is not this scanner's stable cross-run
 	// identity: Fingerprint is (see core.Finding's doc comment), and nothing
 	// downstream dedups/suppresses by ID.
-	if e, ok := s.findingCache.Get(entry.Path); ok && e.SHA256 == contentHash {
+	if e, ok := s.findingCache.Get(entry.Path); ok && e.SHA256 == contentHash && e.DepsDigest == digest {
 		if cached, err := s.findingCache.GetFindings(entry.Path); err == nil {
 			return cached, nil
 		}
@@ -204,11 +249,12 @@ func (s *SASTScanner) processFile(ctx context.Context, entry walker.FileEntry) (
 
 	irFile.Frameworks = fwdetect.HighHits(detected)
 	irFile.FrameworksMedium = fwdetect.MediumHits(detected)
+	applyView(irFile, view)
 
 	// Analysis and matching always run, whether irFile came from the AST
 	// cache or a fresh parse: rules (and therefore match results) may have
 	// changed even though the file's content - and its cached AST - has not.
-	analysisResult, err := analyzer.New(s.enableGraphs).Analyze(ctx, irFile)
+	analysisResult, err := s.newAnalyzerFor(view).Analyze(ctx, irFile)
 	if err != nil {
 		diags = append(diags, analyzer.Diagnostic{Severity: "error", Message: err.Error(), Location: &core.Location{File: entry.Path}})
 		return nil, diags
@@ -221,6 +267,7 @@ func (s *SASTScanner) processFile(ctx context.Context, entry walker.FileEntry) (
 		Browser: (lang == core.LangJavaScript || lang == core.LangTypeScript) &&
 			engine.IsBrowserContext(s.relPath(entry.Path), source),
 		Frameworks: fwdetect.AllNames(detected),
+		Source:     source,
 	}
 	matchResults, err := s.eng.Match(ctx, mc)
 	if err != nil {
@@ -239,6 +286,15 @@ func (s *SASTScanner) processFile(ctx context.Context, entry walker.FileEntry) (
 		if suppress.Suppressed(source, f.Location.StartLine, f.Location.EndLine, f.RuleID) {
 			continue
 		}
+		// A file in a production path whose content is unit-test code (framework
+		// import AND test marker) is demoted to the quality tier, never dropped.
+		if !s.legacy && entry.Role != walker.RoleTest && f.Tier.IsDefault() && walker.ContentLooksLikeTest(lang, source) {
+			f.Tier = core.TierQuality
+			if f.Metadata == nil {
+				f.Metadata = map[string]string{}
+			}
+			f.Metadata["role"] = "test"
+		}
 		fileFindings = append(fileFindings, f)
 	}
 
@@ -254,7 +310,7 @@ func (s *SASTScanner) processFile(ctx context.Context, entry walker.FileEntry) (
 	// absent Findings. A write failure is ignored rather than failing the
 	// scan: caching is strictly a performance optimization, never a
 	// correctness requirement.
-	_ = s.findingCache.PutRecord(cache.Entry{FilePath: entry.Path, SHA256: contentHash}, fileFindings)
+	_ = s.findingCache.PutRecord(cache.Entry{FilePath: entry.Path, SHA256: contentHash, DepsDigest: digest}, fileFindings)
 
 	return fileFindings, diags
 }
@@ -281,7 +337,7 @@ func (s *SASTScanner) scanEmbeddedScripts(ctx context.Context, path string, sour
 		}
 		rebaseIR(irFile.Root, blk.StartLine, blk.StartCol)
 
-		analysisResult, err := analyzer.New(s.enableGraphs).Analyze(ctx, irFile)
+		analysisResult, err := s.newAnalyzer().Analyze(ctx, irFile)
 		if err != nil {
 			continue
 		}
@@ -302,6 +358,12 @@ func (s *SASTScanner) scanEmbeddedScripts(ctx context.Context, path string, sour
 		}
 	}
 	return out
+}
+
+func (s *SASTScanner) newAnalyzer() analyzer.Analyzer { return s.newAnalyzerFor(nil) }
+
+func (s *SASTScanner) newAnalyzerFor(view xfile.FileView) analyzer.Analyzer {
+	return analyzer.NewWithOptions(analyzer.Options{EnableGraphs: s.enableGraphs, Legacy: s.legacy, XFile: view})
 }
 
 // relPath returns path relative to the scan root (slash-separated), falling

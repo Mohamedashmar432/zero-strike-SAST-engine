@@ -1,0 +1,33 @@
+id: ZS-JAVA-059
+lifecycle: released
+# Proof-gated (Phase 2 WP3, owner decision D1): none (new rule)
+# fires only on a real request source in the same file or on taint the cross-file fixpoint proved strong
+# (require_real_source), never on the weak seeding of every parameter.
+name: Spring JdbcTemplate SQL Injection (Real Source)
+version: "1.0.0"
+language: java
+category: injection
+severity: high
+confidence: medium
+cwe:
+  - CWE-89
+owasp:
+  - "A05:2025"
+rationale: |
+  Building SQL text from attacker-controlled input lets the attacker change the query's structure (extra clauses, UNION SELECT, stacked statements) and read or modify arbitrary rows or bypass authentication. Exploitable wherever a request value reaches the query string unparameterised.
+description: |
+  A JdbcTemplate-like receiver's query/update/execute family call receives an SQL string (argument 0) built from a real request source or proven strong cross-file taint.
+message: "JdbcTemplate called with SQL built from request input — use ? placeholders and bind arguments"
+references:
+  - https://owasp.org/www-community/attacks/SQL_Injection
+tags: [sqli, injection, spring]
+match:
+  kind: call
+  callee_pattern: '(^|\.)\w*([jJ]dbc|[tT]emplate)\w*\.(query|queryForList|queryForObject|queryForMap|queryForRowSet|queryForStream|update|execute|batchUpdate)$'
+  filters:
+    - tainted_argument: true
+      tainted_argument_index: 0
+      require_real_source: true
+      exclude_bare_parameter: true
+      honor_sql_sanitizers: true
+fix_suggestion: "Use placeholders: jdbcTemplate.query(\"... WHERE id = ?\", mapper, id)."

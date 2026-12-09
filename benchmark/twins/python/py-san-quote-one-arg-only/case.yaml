@@ -1,0 +1,5 @@
+id: py-san-quote-one-arg-only
+rules: [ZS-PY-031]
+cwes: [CWE-78]
+mechanism: sanitizer:shlex.quote
+requires_mechanism: false

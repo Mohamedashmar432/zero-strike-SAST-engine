@@ -28,6 +28,7 @@ references:
 tags: [deserialization, dotnet]
 match:
   kind: call
+  any_callee: true
   filters:
     - any_of:
         - callee_pattern: "^(LosFormatter|ObjectStateFormatter|SoapFormatter|NetDataContractSerializer)$"

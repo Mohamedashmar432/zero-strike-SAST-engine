@@ -18,6 +18,7 @@ import (
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/graph"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/ir"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/symboltable"
+	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/xfile"
 )
 
 // Result is the output of BuildContext: which variables are tainted, and a
@@ -79,6 +80,21 @@ type Result struct {
 	// file's high-confidence frameworks (empty when none). The engine reuses
 	// them to recognize an inline source (sink(Request.Query["q"])).
 	FrameworkSources []*regexp.Regexp
+
+	// Residual maps a variable that is NOT tainted because a sanitizer
+	// neutralized it, to the sink kinds that sanitizer covers. For any other
+	// kind of sink the value is still attacker-influenced: html.escape output
+	// must not reach os.system as "clean". Empty in legacy mode.
+	Residual map[string]Residual
+
+	// ConstTables is reserved for constant-table tracking (filled by a later
+	// work package); empty here.
+	ConstTables map[string]bool
+
+	// XFile marks tainted variables whose taint came through a cross-file view
+	// fact (an incoming-parameter seed or a resolved call's summary). Empty
+	// unless Options.XFile was set.
+	XFile map[string]bool
 }
 
 // Build walks file in source order and returns the set of variable names
@@ -119,6 +135,14 @@ func Build(file *ir.IRFile, symbols symboltable.SymbolTable) map[string]bool {
 // reference, or "tainted via <callee>(...)" for a same-file summarized call.
 // See Build's doc comment for the full verdict rules.
 func BuildContext(file *ir.IRFile, symbols symboltable.SymbolTable, dfg *graph.DFG) Result {
+	return BuildContextWithOptions(file, symbols, dfg, Options{})
+}
+
+// BuildContextWithOptions is BuildContext plus Options. With o.Legacy the old
+// anchor-free sanitizer check is kept and no Residual is produced.
+func BuildContextWithOptions(file *ir.IRFile, symbols symboltable.SymbolTable, dfg *graph.DFG, o Options) Result {
+	residual := make(map[string]Residual)
+	constTables := make(map[string]bool)
 	tainted := make(map[string]bool)
 	reasons := make(map[string]string)
 	paths := make(map[string][]core.Location)
@@ -127,7 +151,7 @@ func BuildContext(file *ir.IRFile, symbols symboltable.SymbolTable, dfg *graph.D
 	sqlSafe := make(map[string]int8)
 	paramsOnly := make(map[string]bool)
 	if file == nil || file.Root == nil {
-		return Result{Tainted: tainted, Reasons: reasons, Paths: paths, Weak: weak, PathSafe: pathSafe, SQLSafe: sqlSafe, ParamsOnly: paramsOnly}
+		return Result{Tainted: tainted, Reasons: reasons, Paths: paths, Weak: weak, PathSafe: pathSafe, SQLSafe: sqlSafe, ParamsOnly: paramsOnly, Residual: residual, ConstTables: constTables}
 	}
 	pats := patternsFor(file.Language)
 	fw := frameworkSeeding(file)
@@ -138,7 +162,14 @@ func BuildContext(file *ir.IRFile, symbols symboltable.SymbolTable, dfg *graph.D
 	if len(medium) > 0 {
 		pats.Sources = append(append([]*regexp.Regexp(nil), pats.Sources...), medium...)
 	}
-	summaries := buildSummaries(file, pats)
+	summaries, defCount := buildSummaries(file, pats)
+	var consts *constInfo
+	if !o.Legacy {
+		for k := range moduleConstTables(file) {
+			constTables[k] = true
+		}
+		consts = &constInfo{defCount: defCount, tables: constTables}
+	}
 
 	// Seed function parameters as tainted before walking assignments.
 	//
@@ -162,9 +193,18 @@ func BuildContext(file *ir.IRFile, symbols symboltable.SymbolTable, dfg *graph.D
 	// precise; this is the version whose cost is measurable against the
 	// corpus's --max-fp 0 gate. Narrow it if that gate or the real-target
 	// false-positive rate says to.
+	xe := newXEnv(o, pats)
+	var xHandled map[*ir.IRNode]bool // functions whose seeds come from the view
+	var xJoined map[string]xfile.Fact
+	var xOrder []string
+	var xvars map[string]bool
+	if xe != nil {
+		xvars = xe.vars
+		xJoined, xOrder, xHandled = xe.collectSeeds(file)
+	}
 	if fw == nil {
 		ir.Walk(file.Root, func(n *ir.IRNode) bool {
-			if n.Kind != ir.NodeKindFunction {
+			if n.Kind != ir.NodeKindFunction || xHandled[n] {
 				return true
 			}
 			params, _ := n.Attrs["parameters"].([]string)
@@ -211,6 +251,10 @@ func BuildContext(file *ir.IRFile, symbols symboltable.SymbolTable, dfg *graph.D
 		})
 	}
 
+	if xe != nil {
+		xe.applySeeds(xJoined, xOrder, tainted, reasons, weak, residual)
+	}
+
 	walkAssignments := func() {
 		ir.Walk(file.Root, func(n *ir.IRNode) bool {
 			if n.Kind != ir.NodeKindAssignment {
@@ -220,7 +264,8 @@ func BuildContext(file *ir.IRFile, symbols symboltable.SymbolTable, dfg *graph.D
 			if lhs == "" {
 				return true
 			}
-			verdict, reason, ref := assignmentTaintsLHS(n, pats, summaries, symbols, tainted)
+			xe.reset()
+			verdict, reason, ref, res := assignmentVerdict(n, pats, summaries, consts, symbols, tainted, weak, residual, file.Language, o.Legacy, xe)
 			aug, _ := n.Attrs["augmented"].(bool)
 			sc := sqlClass(n, pats, tainted, sqlSafe)
 			for _, name := range lhsNames(lhs) {
@@ -232,6 +277,11 @@ func BuildContext(file *ir.IRFile, symbols symboltable.SymbolTable, dfg *graph.D
 					v, rs, rf = true, reasons[name], name
 				}
 				tainted[name] = v
+				if !v && res != nil {
+					residual[name] = *res
+				} else {
+					delete(residual, name)
+				}
 				if v {
 					// Weakness follows the same edge the verdict came from.
 					// assignmentTaintsLHS returns a non-empty ref only when the
@@ -242,8 +292,17 @@ func BuildContext(file *ir.IRFile, symbols symboltable.SymbolTable, dfg *graph.D
 					// real sources, so the LHS becomes strong.
 					if rf != "" {
 						weak[name] = weak[rf]
+					} else if xe != nil && xe.weakResult {
+						weak[name] = true
 					} else {
 						delete(weak, name)
+					}
+					if xe != nil {
+						if xe.crossed || (rf != "" && xe.vars[rf] && !weak[rf]) {
+							xe.vars[name] = true
+						} else {
+							delete(xe.vars, name)
+						}
 					}
 					reasons[name] = rs
 					if pathSanitized(n, pats, tainted, pathSafe) {
@@ -276,6 +335,9 @@ func BuildContext(file *ir.IRFile, symbols symboltable.SymbolTable, dfg *graph.D
 					delete(pathSafe, name)
 					delete(sqlSafe, name)
 					delete(paramsOnly, name)
+					if xe != nil {
+						delete(xe.vars, name)
+					}
 				}
 			}
 			return true
@@ -297,7 +359,7 @@ func BuildContext(file *ir.IRFile, symbols symboltable.SymbolTable, dfg *graph.D
 			walkAssignments()
 		}
 	}
-	res := Result{Tainted: tainted, Reasons: reasons, Paths: paths, Weak: weak, PathSafe: pathSafe, SQLSafe: sqlSafe, ParamsOnly: paramsOnly}
+	res := Result{Tainted: tainted, Reasons: reasons, Paths: paths, Weak: weak, PathSafe: pathSafe, SQLSafe: sqlSafe, ParamsOnly: paramsOnly, Residual: residual, ConstTables: constTables, XFile: xvars}
 	if fw != nil {
 		res.FrameworkSources = fw.sources
 	}
@@ -423,20 +485,112 @@ func extendPath(n *ir.IRNode, ref string, dfg *graph.DFG, paths map[string][]cor
 // upstream tainted identifier name it propagated from, if any (empty for a
 // direct source match, a summarized-call verdict, or a false verdict).
 func assignmentTaintsLHS(n *ir.IRNode, pats languagePatterns, summaries map[string]functionSummary, symbols symboltable.SymbolTable, tainted map[string]bool) (bool, string, string) {
+	v, r, ref, _ := assignmentVerdict(n, pats, summaries, nil, symbols, tainted, nil, nil, core.LangUnknown, true, nil)
+	return v, r, ref
+}
+
+// assignmentVerdict is assignmentTaintsLHS plus the residual-taint result. In
+// legacy mode it behaves exactly as before and returns a nil Residual.
+//
+// In non-legacy mode the sanitizer step works on the catalogue: sanitizer
+// calls are blanked out of the RHS text (balanced parentheses), so a
+// sanitizer around one operand no longer hides a tainted sibling operand
+// (foo(shlex.quote(a), b) stays tainted through b). What is left decides:
+// a source or tainted identifier means tainted; otherwise the value is clean,
+// and if the sanitizer covers only some sink kinds a Residual records which.
+func assignmentVerdict(n *ir.IRNode, pats languagePatterns, summaries map[string]functionSummary, consts *constInfo, symbols symboltable.SymbolTable, tainted, weak map[string]bool, residual map[string]Residual, lang core.Language, legacy bool, xe *xenv) (bool, string, string, *Residual) {
 	rhs, _ := n.Attrs["rhs"].(string)
-	if matchesAny(pats.Sanitizers, rhs) {
-		return false, "", ""
+	// A language with no catalogue (hand-built or unknown IR) keeps the old check.
+	legacy = legacy || len(byLang[lang]) == 0
+	var xstrong bool
+	if legacy {
+		xe = nil
+	}
+	if legacy {
+		if matchesAny(pats.Sanitizers, rhs) {
+			return false, "", "", nil
+		}
+	} else if stripped, kinds, removed, ok := stripWithHelpers(n, rhs, byLang[lang], xe, &xstrong); ok {
+		if matchesAny(pats.Sources, stripped) {
+			return true, rhs, "", nil
+		}
+		for _, tok := range identToken.FindAllString(stripped, -1) {
+			if tainted[tok] {
+				return true, "propagated from " + tok, tok, nil
+			}
+		}
+		// Clean after stripping. Carry over residuals of identifiers that
+		// remain in the expression.
+		out := residualOf(stripped, residual, kinds)
+		if kinds == AllKinds {
+			return false, "", "", out
+		}
+		w := !xstrong
+		if matchesAny(pats.Sources, removed) {
+			w = false
+		} else {
+			for _, tok := range identToken.FindAllString(removed, -1) {
+				if tainted[tok] && !weak[tok] {
+					w = false
+				}
+			}
+		}
+		if out != nil {
+			out.Weak = out.Weak && w
+			out.Except &= kinds
+			return false, "", "", out
+		}
+		return false, "", "", &Residual{Except: kinds, Weak: w}
 	}
 	if matchesAny(pats.Sources, rhs) {
-		return true, rhs, ""
+		return true, rhs, "", nil
+	}
+	if consts != nil && constantValue(n, rhs, summaries, consts, symbols) {
+		// Step 2.5: a call to a constant-returning helper, or a lookup into a
+		// constant table, yields a constant whatever its arguments or key.
+		return false, "", "", nil
+	}
+	if xe.constCall(n) {
+		// A resolved call to a function whose summary is constant.
+		return false, "", "", nil
 	}
 	if ref, ok := rhsReferencesTainted(n, tainted); ok {
-		return true, "propagated from " + ref, ref
+		return true, "propagated from " + ref, ref, nil
+	}
+	if xe != nil {
+		if callee, ok := xe.callVerdict(n, tainted, weak, residual); ok {
+			return true, "tainted via " + callee + "(...) (cross-file)", "", nil
+		}
 	}
 	if callee, ok := callTaintedViaSummary(n, summaries, symbols, tainted); ok {
-		return true, "tainted via " + callee + "(...)", ""
+		return true, "tainted via " + callee + "(...)", "", nil
 	}
-	return false, "", ""
+	if legacy {
+		return false, "", "", nil
+	}
+	return false, "", "", residualOf(rhs, residual, AllKinds)
+}
+
+// residualOf intersects the Except sets of the residual identifiers that
+// appear in text, seeded with start. It returns nil when none appear.
+func residualOf(text string, residual map[string]Residual, start SinkKindSet) *Residual {
+	if len(residual) == 0 {
+		return nil
+	}
+	var out *Residual
+	for _, tok := range identToken.FindAllString(text, -1) {
+		r, ok := residual[tok]
+		if !ok {
+			continue
+		}
+		if out == nil {
+			out = &Residual{Except: r.Except & start, Weak: r.Weak}
+			continue
+		}
+		out.Except &= r.Except
+		out.Weak = out.Weak && r.Weak
+	}
+	return out
 }
 
 // rhsReferencesTainted reports whether the assignment's right-hand-side

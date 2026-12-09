@@ -343,3 +343,66 @@ func TestBuildFinding_SnippetFallsBackToSourceLines(t *testing.T) {
 		t.Errorf("distinct snippets produced the same fingerprint %q — fingerprint is still collapsing on empty node.Text", f.Fingerprint)
 	}
 }
+
+func evidenceFixture(weak map[string]bool) (*rules.Rule, *engine.MatchContext, *ir.IRNode) {
+	rule := &rules.Rule{ID: "ZS-PY-002", Name: "n", Severity: core.SeverityHigh, Confidence: core.ConfidenceHigh}
+	irFile := &ir.IRFile{Language: core.LangPython, Path: "t.py", Root: &ir.IRNode{Kind: ir.NodeKindModule}}
+	mc := &engine.MatchContext{File: &analyzer.AnalysisResult{
+		IR: irFile, Symbols: symboltable.NewBuilder().Build(irFile), WeakTaintVars: weak,
+	}}
+	node := &ir.IRNode{Kind: ir.NodeKindCall, Text: "os.system(cmd)", Location: core.Location{File: "t.py", StartLine: 3, EndLine: 3}}
+	return rule, mc, node
+}
+
+func TestBuildFinding_EvidenceWeakParameterIsMatched(t *testing.T) {
+	rule, mc, node := evidenceFixture(map[string]bool{"cmd": true})
+	f := findings.BuildFinding(engine.MatchResult{Rule: rule, Node: node, TaintedVar: "cmd"}, mc, nil)
+	if got := f.Metadata[core.EvidenceMetaKey]; got != core.EvidenceMatched {
+		t.Errorf("weak parameter evidence = %q, want matched", got)
+	}
+}
+
+func TestBuildFinding_EvidenceRealSourceIsDataFlow(t *testing.T) {
+	rule, mc, node := evidenceFixture(map[string]bool{"other": true})
+	f := findings.BuildFinding(engine.MatchResult{Rule: rule, Node: node, TaintedVar: "cmd"}, mc, nil)
+	if got := f.Metadata[core.EvidenceMetaKey]; got != core.EvidenceDataFlow {
+		t.Errorf("real source evidence = %q, want data-flow", got)
+	}
+}
+
+func TestBuildFinding_EvidenceInlineSourceIsDataFlow(t *testing.T) {
+	// An inline source expression (req.body.x passed straight to the sink) yields a TaintedVar
+	// that is never in the weak map, even when that map is nil.
+	rule, mc, node := evidenceFixture(nil)
+	f := findings.BuildFinding(engine.MatchResult{Rule: rule, Node: node, TaintedVar: "req.body.preTax"}, mc, nil)
+	if got := f.Metadata[core.EvidenceMetaKey]; got != core.EvidenceDataFlow {
+		t.Errorf("inline source evidence = %q, want data-flow", got)
+	}
+}
+
+func TestBuildFinding_EvidenceNoTaintIsMatched(t *testing.T) {
+	rule, mc, node := evidenceFixture(nil)
+	f := findings.BuildFinding(engine.MatchResult{Rule: rule, Node: node}, mc, nil)
+	if got := f.Metadata[core.EvidenceMetaKey]; got != core.EvidenceMatched {
+		t.Errorf("untainted evidence = %q, want matched", got)
+	}
+	for _, v := range f.Metadata {
+		if v == "verified" {
+			t.Error("verified must never be emitted")
+		}
+	}
+}
+
+func TestSetEvidence_PreservesExistingMetadata(t *testing.T) {
+	f := core.Finding{Metadata: map[string]string{"role": "test", "chain_id": "c1"}}
+	core.SetEvidence(&f, core.EvidenceCrossFile)
+	if f.Metadata["role"] != "test" || f.Metadata["chain_id"] != "c1" {
+		t.Errorf("existing Metadata keys lost: %v", f.Metadata)
+	}
+	if f.Metadata[core.EvidenceMetaKey] != core.EvidenceCrossFile {
+		t.Errorf("evidence not set: %v", f.Metadata)
+	}
+	if core.EvidenceRank("") != 0 || core.EvidenceRank("matched") != 0 || core.EvidenceRank("data-flow") != 1 || core.EvidenceRank("cross-file-flow") != 2 {
+		t.Error("EvidenceRank table wrong")
+	}
+}

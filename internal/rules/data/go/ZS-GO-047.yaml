@@ -28,6 +28,7 @@ references:
 tags: [sql-injection, injection, database-sql, gorm]
 match:
   kind: call
+  any_callee: true
   filters:
     - any_of:
         - callee_pattern: "(^|\\.)(QueryContext|ExecContext|QueryRowContext|PrepareContext)$"

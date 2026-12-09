@@ -1,0 +1,5 @@
+<ul>
+  {% for item in items %}
+  <li><button onclick="selectItem('{{ item.name }}')">Pick</button></li> <!-- zs-expect: CWE-79 -->
+  {% endfor %}
+</ul>

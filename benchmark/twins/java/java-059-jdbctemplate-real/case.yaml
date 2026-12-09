@@ -1,0 +1,4 @@
+id: java-059-jdbctemplate-real
+rules: [ZS-JAVA-059]
+cwes: [CWE-89]
+mechanism: rule

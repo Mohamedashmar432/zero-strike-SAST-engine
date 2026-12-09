@@ -31,6 +31,7 @@ match:
   lhs_identifier: "innerHTML"
   filters:
     - tainted_rhs: true
+      require_real_source: true
     - not:
         kind: assignment
         rhs_literal: "^\\s*(?:(?:DOMPurify|purify)\\.sanitize|sanitizeHtml|filterXSS)\\((?:[^()]|\\([^()]*\\))*\\)\\s*$"

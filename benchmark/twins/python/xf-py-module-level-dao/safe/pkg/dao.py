@@ -1,0 +1,12 @@
+import sqlite3
+
+cur = sqlite3.connect("app.db").cursor()
+
+
+class UserDao:
+    def find(self, name):
+        cur.execute("SELECT * FROM users WHERE name = '" + name + "'")
+        return cur.fetchall()
+
+
+users = UserDao()

@@ -1,0 +1,4 @@
+id: cs-process-start-query
+rules: [ZS-CS-001]
+cwes: [CWE-78]
+mechanism: rule

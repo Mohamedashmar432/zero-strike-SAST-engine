@@ -146,6 +146,14 @@ type Filter struct {
 	// clear HTML taint (see internal/analyzer/taint.Result.SQLSafe).
 	HonorSQLSanitizers bool
 
+	// SinkKind names the kind of sink this filter's tainted argument/RHS feeds
+	// (sql, shell, path, html, url, code, ldap, xpath, nosql, log, redirect,
+	// template, deserialization, header), copied from the rule's sink_kind or
+	// inferred from its first CWE. A sanitizer clears taint only for the kinds
+	// it covers (see internal/analyzer/taint catalogue). "none" or empty means
+	// no kind. Set only on filters with TaintedArgument, TaintedRHS or Kwarg.
+	SinkKind string
+
 	// ExcludeParamsSource makes the TaintedArgument check ignore taint whose
 	// only source is Express req.params, which is always a string and so
 	// cannot carry a NoSQL operator object. For operator-injection rules;
@@ -362,7 +370,10 @@ type MatchPattern struct {
 	// Validator, which rejects the combination outright rather than
 	// silently downgrading it, since a single-segment callee (e.g. "eval")
 	// would become dangerously broad under suffix matching.
-	CalleeSuffix  bool
+	CalleeSuffix bool
+	// AnyCallee marks a call rule that deliberately has no callee limit. It is
+	// not enforced at runtime (see TestCallRulesDeclareCalleeScope).
+	AnyCallee     bool
 	Identifier    string // for identifier nodes: variable name
 	Literal       string // for literal nodes: value (regex allowed)
 	LHSIdentifier string // for assignment nodes: regex match on left-hand-side variable name
@@ -423,6 +434,10 @@ type Rule struct {
 	// means the rule is framework-agnostic and applies everywhere, as every
 	// rule did before this field existed.
 	Frameworks []string
+	// SinkKind is the rule's declared sink kind (YAML sink_kind); empty when
+	// absent (the loader then infers one from the first CWE onto each tainted
+	// filter's SinkKind). "none" opts out of sink-kind sanitizer handling.
+	SinkKind string
 }
 
 // Registry provides rule lookup by language and category.

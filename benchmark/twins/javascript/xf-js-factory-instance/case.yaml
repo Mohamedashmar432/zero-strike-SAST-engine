@@ -1,0 +1,4 @@
+id: xf-js-factory-instance
+rules: [ZS-JS-045]
+cwes: [CWE-78]
+mechanism: xfile

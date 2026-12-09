@@ -1,0 +1,4 @@
+id: py-141-kwarg-password
+rules: [ZS-PY-141]
+cwes: [CWE-798]
+mechanism: rule

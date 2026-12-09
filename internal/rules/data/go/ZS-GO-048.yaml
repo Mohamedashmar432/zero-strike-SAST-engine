@@ -26,6 +26,7 @@ references:
 tags: [ssrf]
 match:
   kind: call
+  any_callee: true
   filters:
     - any_of:
         - callee_pattern: "^http\\.NewRequestWithContext$"

@@ -1,0 +1,4 @@
+id: py-guard-regex-fullmatch
+rules: [ZS-PY-031]
+cwes: [CWE-78]
+mechanism: guard:regex

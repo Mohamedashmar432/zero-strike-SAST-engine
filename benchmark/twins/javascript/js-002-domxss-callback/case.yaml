@@ -1,0 +1,4 @@
+id: js-002-domxss-callback
+rules: [ZS-JS-002]
+cwes: [CWE-79]
+mechanism: rule

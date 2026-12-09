@@ -29,13 +29,13 @@ cases:
     expect: [{rule_id: ZS-JAVA-009, min_count: 1}]
   - file: cases/vuln_sqli_update.java
     language: java
-    expect: []
+    expect: [{rule_id: ZS-JAVA-058, min_count: 1}]
   - file: cases/vuln_processbuilder.java
     language: java
-    expect: []
+    expect: [{rule_id: ZS-JAVA-057, min_count: 1}]
   - file: cases/vuln_runtime_exec.java
     language: java
-    expect: []
+    expect: [{rule_id: ZS-JAVA-056, min_count: 1}]
   - file: cases/vuln_writer_xss_println.java
     language: java
     expect: [{rule_id: ZS-JAVA-013, min_count: 1}]
@@ -159,3 +159,18 @@ cases:
   - file: cases/fw_spring_safe_helper.java
     language: java
     expect: []
+  - file: cases/vuln_runtime_exec_real_source.java
+    language: java
+    expect: [{rule_id: ZS-JAVA-056, min_count: 1}]
+  - file: cases/vuln_processbuilder_real_source.java
+    language: java
+    expect: [{rule_id: ZS-JAVA-057, min_count: 1}]
+  - file: cases/vuln_jdbc_chained_real_source.java
+    language: java
+    expect: [{rule_id: ZS-JAVA-058, min_count: 1}]
+  - file: cases/vuln_jdbctemplate_real_source.java
+    language: java
+    expect: [{rule_id: ZS-JAVA-059, min_count: 1}]
+  - file: cases/vuln_getwriter_chained_xss.java
+    language: java
+    expect: [{rule_id: ZS-JAVA-060, min_count: 1}]

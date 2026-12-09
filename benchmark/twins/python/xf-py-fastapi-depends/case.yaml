@@ -1,0 +1,7 @@
+id: xf-py-fastapi-depends
+rules: [ZS-PY-004]
+cwes: [CWE-89]
+mechanism: xfile
+known_gap:
+  reason: "cross-file resolver not built"
+  ticket: WP6

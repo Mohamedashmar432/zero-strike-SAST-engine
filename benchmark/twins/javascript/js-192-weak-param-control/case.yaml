@@ -1,0 +1,5 @@
+id: js-192-weak-param-control
+rules: [ZS-JS-192]
+cwes: [CWE-89]
+mechanism: rule
+requires_mechanism: false

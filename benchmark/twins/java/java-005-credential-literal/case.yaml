@@ -1,0 +1,4 @@
+id: java-005-credential-literal
+rules: [ZS-JAVA-005]
+cwes: [CWE-798]
+mechanism: rule

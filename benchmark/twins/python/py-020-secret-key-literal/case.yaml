@@ -1,0 +1,4 @@
+id: py-020-secret-key-literal
+rules: [ZS-PY-020]
+cwes: [CWE-798]
+mechanism: rule

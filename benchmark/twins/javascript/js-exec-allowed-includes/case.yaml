@@ -1,0 +1,4 @@
+id: js-exec-allowed-includes
+rules: [ZS-JS-045]
+cwes: [CWE-78]
+mechanism: guard:allowlist-includes

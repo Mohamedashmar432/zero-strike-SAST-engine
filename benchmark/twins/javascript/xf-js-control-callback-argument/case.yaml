@@ -1,0 +1,8 @@
+id: xf-js-control-callback-argument
+rules: [ZS-JS-045]
+cwes: [CWE-78]
+mechanism: xfile
+requires_mechanism: false
+known_gap:
+  reason: "function passed as a callback is open: weak finding stays"
+  ticket: WP9

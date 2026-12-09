@@ -9,16 +9,35 @@ import (
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/graph"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/ir"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/symboltable"
+	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/xfile"
 )
 
 // New returns the default Analyzer implementation. enableGraphs opts into
 // building the CFG/DFG graph layer (Python IR only, this sprint — see
 // internal/graph) for path-sensitive taint reporting; leave it false for the
 // pre-existing flow-insensitive-only behavior at zero extra cost.
-func New(enableGraphs bool) Analyzer { return &defaultAnalyzer{enableGraphs: enableGraphs} }
+func New(enableGraphs bool) Analyzer { return NewWithOptions(Options{EnableGraphs: enableGraphs}) }
+
+// Options configures the default Analyzer.
+type Options struct {
+	EnableGraphs bool
+	// Legacy restores pre-precision-phase-1 analysis (anchor-free sanitizer
+	// check, no per-sink-kind residual taint).
+	Legacy bool
+	// XFile is the file's cross-file view (Phase 2); nil leaves analysis
+	// exactly as it was. Ignored when Legacy is set.
+	XFile xfile.FileView
+}
+
+// NewWithOptions returns the default Analyzer configured with opts.
+func NewWithOptions(opts Options) Analyzer {
+	return &defaultAnalyzer{enableGraphs: opts.EnableGraphs, legacy: opts.Legacy, view: opts.XFile}
+}
 
 type defaultAnalyzer struct {
 	enableGraphs bool
+	legacy       bool
+	view         xfile.FileView
 }
 
 func (a *defaultAnalyzer) Analyze(_ context.Context, file *ir.IRFile) (*AnalysisResult, error) {
@@ -34,7 +53,7 @@ func (a *defaultAnalyzer) Analyze(_ context.Context, file *ir.IRFile) (*Analysis
 		dfg = graph.NewDFG(file.Root, cfg)
 	}
 
-	tc := taint.BuildContext(file, symbols, dfg)
+	tc := taint.BuildContextWithOptions(file, symbols, dfg, taint.Options{Legacy: a.legacy, XFile: a.view})
 	return &AnalysisResult{
 		File:          file.Path,
 		IR:            file,
@@ -49,7 +68,19 @@ func (a *defaultAnalyzer) Analyze(_ context.Context, file *ir.IRFile) (*Analysis
 		TaintReasons:  tc.Reasons,
 		FrameworkSources: tc.FrameworkSources,
 		TaintPaths:    tc.Paths,
+		ResidualTaint: tc.Residual,
+		ConstTables:   tc.ConstTables,
+		XFileVars:     tc.XFile,
+		XFile:         a.xfileView(),
 	}, nil
+}
+
+// xfileView is the view the engine consumes: nil in legacy mode.
+func (a *defaultAnalyzer) xfileView() xfile.FileView {
+	if a.legacy {
+		return nil
+	}
+	return a.view
 }
 
 // Diagnostic is a non-finding observation from the analysis pass
@@ -110,6 +141,19 @@ type AnalysisResult struct {
 	// --enable-graphs was set and the file's language has graph support
 	// (Python only, this sprint).
 	TaintPaths map[string][]core.Location
+	// ResidualTaint maps variables that are untainted only because a
+	// sanitizer neutralized them for specific sink kinds (see
+	// internal/analyzer/taint.Result.Residual). Empty in legacy mode.
+	ResidualTaint map[string]taint.Residual
+	// ConstTables names module-level constant tables (filled by a later work
+	// package; empty here).
+	ConstTables map[string]bool
+	// XFileVars is the subset of TaintedVars whose taint came through a
+	// cross-file view fact (see internal/analyzer/taint.Result.XFile).
+	XFileVars map[string]bool
+	// XFile is the cross-file view the file was analysed with; nil when
+	// cross-file analysis is off. The engine reads call summaries from it.
+	XFile xfile.FileView
 	// FrameworkSources are the request-accessor patterns the taint pass added
 	// for the file's high-confidence frameworks (see
 	// internal/analyzer/taint.Result.FrameworkSources); nil when none.

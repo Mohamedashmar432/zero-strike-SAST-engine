@@ -152,6 +152,7 @@ func mapKind(nodeType string) ir.NodeKind {
 }
 
 func extractAttrs(n *ir.IRNode, node *sitter.Node, source []byte) {
+	extractAttrsP2(n, node, source)
 	switch node.Type() {
 	case "call_expression", "new_expression":
 		for i := 0; i < int(node.ChildCount()); i++ {

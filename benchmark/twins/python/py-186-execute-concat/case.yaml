@@ -1,0 +1,4 @@
+id: py-186-execute-concat
+rules: [ZS-PY-186]
+cwes: [CWE-89]
+mechanism: rule

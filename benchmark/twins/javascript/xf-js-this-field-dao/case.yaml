@@ -1,0 +1,7 @@
+id: xf-js-this-field-dao
+rules: [ZS-JS-045]
+cwes: [CWE-78]
+mechanism: xfile
+known_gap:
+  reason: "cross-file resolver not built"
+  ticket: WP7

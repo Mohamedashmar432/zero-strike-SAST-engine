@@ -26,6 +26,7 @@ references:
 tags: [deserialization, pickle, ml]
 match:
   kind: call
+  any_callee: true
   filters:
     - any_of:
         - callee_pattern: "^(torch\\.load|joblib\\.load|(pd|pandas)\\.read_pickle|jsonpickle\\.(decode|loads))$"

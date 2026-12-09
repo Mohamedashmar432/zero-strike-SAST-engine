@@ -1,0 +1,4 @@
+id: xf-py-constant-returning-helper
+rules: [ZS-PY-008]
+cwes: [CWE-22]
+mechanism: xfile

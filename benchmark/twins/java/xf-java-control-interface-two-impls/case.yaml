@@ -1,0 +1,8 @@
+id: xf-java-control-interface-two-impls
+rules: [ZS-JAVA-001]
+cwes: [CWE-89]
+mechanism: xfile
+requires_mechanism: false
+known_gap:
+  reason: "interface with two implementations is not resolved: weak finding stays, safe side stays flagged"
+  ticket: WP9

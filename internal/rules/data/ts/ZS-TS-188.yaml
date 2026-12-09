@@ -25,6 +25,7 @@ references:
 tags: [command-injection, injection, execa, shelljs]
 match:
   kind: call
+  any_callee: true
   filters:
     - callee_resolved: true
     - any_of:

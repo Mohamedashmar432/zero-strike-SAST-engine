@@ -1,0 +1,14 @@
+package com.example.util;
+
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.Statement;
+
+public class Db {
+    private static Connection conn;
+
+    public static ResultSet find(String id) throws Exception {
+        Statement stmt = conn.createStatement();
+        return stmt.executeQuery("SELECT * FROM users WHERE id = " + id);
+    }
+}

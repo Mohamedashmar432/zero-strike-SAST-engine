@@ -1,0 +1,4 @@
+id: py-173-exception-text-response
+rules: [ZS-PY-173]
+cwes: [CWE-209]
+mechanism: rule

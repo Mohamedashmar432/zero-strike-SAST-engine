@@ -1,6 +1,8 @@
 package taint
 
 import (
+	"strings"
+
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/ir"
 )
 
@@ -16,6 +18,10 @@ import (
 type functionSummary struct {
 	alwaysTainted      bool
 	passesThroughParam bool
+	// returnsConstant: the function has at least one return and every return
+	// has no expression or returns a literal or a module-constant name, so
+	// its result never carries an argument.
+	returnsConstant bool
 }
 
 // buildSummaries walks every function node in the file once and returns a
@@ -23,27 +29,33 @@ type functionSummary struct {
 // return statements inside a nested function do not count toward the
 // enclosing function's summary. Two same-named functions in one file
 // collapse to the later entry (file-scoped model).
-func buildSummaries(file *ir.IRFile, pats languagePatterns) map[string]functionSummary {
+//
+// The second result counts function definitions per name; a summary is only
+// trusted for early-outs when the name is defined exactly once.
+func buildSummaries(file *ir.IRFile, pats languagePatterns) (map[string]functionSummary, map[string]int) {
 	summaries := make(map[string]functionSummary)
+	defCount := make(map[string]int)
 	if file == nil || file.Root == nil {
-		return summaries
+		return summaries, defCount
 	}
+	modConsts := moduleConstScalars(file)
 	ir.Walk(file.Root, func(n *ir.IRNode) bool {
 		if n.Kind != ir.NodeKindFunction {
 			return true
 		}
 		name := functionName(n)
 		if name != "" {
-			summaries[name] = summarize(n, pats)
+			summaries[name] = summarize(n, pats, modConsts)
+			defCount[name]++
 		}
 		return true // keep walking: nested functions get their own summaries
 	})
-	return summaries
+	return summaries, defCount
 }
 
 // summarize inspects one function's own return statements (excluding those
 // of nested functions) and classifies its taint behavior.
-func summarize(fn *ir.IRNode, pats languagePatterns) functionSummary {
+func summarize(fn *ir.IRNode, pats languagePatterns, modConsts map[string]bool) functionSummary {
 	params := make(map[string]bool)
 	if list, ok := fn.Attrs["parameters"].([]string); ok {
 		for _, p := range list {
@@ -51,6 +63,7 @@ func summarize(fn *ir.IRNode, pats languagePatterns) functionSummary {
 		}
 	}
 	var sum functionSummary
+	returns, constReturns := 0, 0
 	ir.Walk(fn, func(d *ir.IRNode) bool {
 		if d != fn && d.Kind == ir.NodeKindFunction {
 			return false // don't attribute a nested function's returns to fn
@@ -59,6 +72,10 @@ func summarize(fn *ir.IRNode, pats languagePatterns) functionSummary {
 			return true
 		}
 		expr, _ := d.Attrs["return_expr"].(string)
+		returns++
+		if expr == "" || isConstLiteral(expr) || modConsts[strings.TrimSpace(expr)] {
+			constReturns++
+		}
 		if expr == "" {
 			return true
 		}
@@ -70,6 +87,7 @@ func summarize(fn *ir.IRNode, pats languagePatterns) functionSummary {
 		}
 		return true
 	})
+	sum.returnsConstant = returns > 0 && returns == constReturns
 	return sum
 }
 

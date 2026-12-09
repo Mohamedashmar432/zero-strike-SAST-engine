@@ -33,6 +33,7 @@ references:
 tags: [xss, csp, inline-handler, html]
 match:
   kind: call
+  any_callee: true
   filters:
     - kwarg:
         name_pattern: "^on[a-z]+$"

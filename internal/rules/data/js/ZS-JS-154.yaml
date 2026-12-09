@@ -27,6 +27,7 @@ references:
 tags: [xss, dom-injection, setattribute, url-attribute]
 match:
   kind: call
+  any_callee: true
   filters:
     - any_of:
         - callee_pattern: "(^|\\.)setAttribute$"

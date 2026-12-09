@@ -1,0 +1,30 @@
+id: ZS-JAVA-057
+lifecycle: released
+# Proof-gated (Phase 2 WP3, owner decision D1): ZS-JAVA-011 (retired 2026-11-07)
+# fires only on a real request source in the same file or on taint the cross-file fixpoint proved strong
+# (require_real_source), never on the weak seeding of every parameter.
+name: ProcessBuilder Command Injection (Real Source)
+version: "1.0.0"
+language: java
+category: command-injection
+severity: high
+confidence: medium
+cwe:
+  - CWE-78
+owasp:
+  - "A05:2025"
+rationale: |
+  The command string is run through a shell or executed directly, so attacker-controlled input can inject extra commands or arguments and run arbitrary programs with the privileges of the process.
+description: |
+  new ProcessBuilder(...) is constructed with an argument built from a real request source or proven strong cross-file taint. Unindexed: the constructor is variadic over the whole command line.
+message: "new ProcessBuilder() called with a request-derived argument — validate/allowlist the command and its arguments"
+references:
+  - https://owasp.org/www-community/attacks/SQL_Injection
+tags: [command-injection, process]
+match:
+  kind: call
+  callee: ProcessBuilder
+  filters:
+    - tainted_argument: true
+      require_real_source: true
+fix_suggestion: "Use a fixed executable path and pass user data only as validated arguments; prefer an allowlist of commands."

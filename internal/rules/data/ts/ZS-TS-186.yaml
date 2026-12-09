@@ -27,6 +27,7 @@ references:
 tags: [sql-injection, injection, typeorm]
 match:
   kind: call
+  any_callee: true
   filters:
     - any_of:
         - callee_pattern: "(^|\\.)(dataSource|manager|entityManager|queryRunner|[\\w$]*[rR]epo(sitory)?|getManager\\(\\)|getConnection\\(\\)|getRepository\\(\\))\\.query$"

@@ -27,6 +27,7 @@ references:
 tags: [xss, angularjs, alpine, knockout, html]
 match:
   kind: call
+  any_callee: true
   filters:
     - any_of:
         - kwarg: {name_pattern: "^(data-)?ng-bind-html-unsafe$", value_pattern: ""}

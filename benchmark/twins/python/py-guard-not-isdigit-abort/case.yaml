@@ -1,0 +1,4 @@
+id: py-guard-not-isdigit-abort
+rules: [ZS-PY-031]
+cwes: [CWE-78]
+mechanism: guard:isdigit

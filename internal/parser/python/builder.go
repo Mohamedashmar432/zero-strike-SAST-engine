@@ -39,6 +39,10 @@ func (b *IRBuilder) Build(path string, source []byte) (*ir.IRFile, []ir.BuildWar
 		if aliases := importAliases(result.RootNode, source); len(aliases) > 0 {
 			root.Attrs["import_aliases"] = aliases
 		}
+		// Phase 2 (WP2a): module-level __all__ literal.
+		if names := allNames(result.RootNode, source); len(names) > 0 {
+			root.Attrs["all_names"] = names
+		}
 	}
 	return &ir.IRFile{
 		Language: core.LangPython,
@@ -217,6 +221,8 @@ func extractAttrs(n *ir.IRNode, node *sitter.Node, source []byte) {
 		if params := extractParameters(node, source); len(params) > 0 {
 			n.Attrs["parameters"] = params
 			setParamFacts(n, node, source)
+			// Phase 2 (WP2a): defaults aligned with "parameters".
+			n.Attrs["param_defaults"] = paramDefaults(node, source)
 		}
 		if decs := decoratorStack(node.Parent(), source); len(decs) > 0 {
 			n.Attrs["decorators"] = decs
@@ -251,6 +257,8 @@ func extractAttrs(n *ir.IRNode, node *sitter.Node, source []byte) {
 				n.Attrs["decorated_name"] = nm.Content(source)
 			}
 		}
+	case "import_statement", "import_from_statement":
+		setImportFacts(n, node, source)
 	case "as_pattern":
 		// `with open(p, "w") as f:` binds f without an assignment node.
 		// Recording the bound name lets the engine resolve what a later
@@ -266,6 +274,10 @@ func extractAttrs(n *ir.IRNode, node *sitter.Node, source []byte) {
 		}
 		if rhs := node.ChildByFieldName("right"); rhs != nil {
 			n.Attrs["rhs"] = rhs.Content(source)
+		}
+		// Phase 2 (WP2a): annotated assignment `x: T = v`.
+		if t := node.ChildByFieldName("type"); t != nil && node.Type() == "assignment" {
+			n.Attrs["lhs_type"] = compactSpace(t.Content(source))
 		}
 		if node.Type() == "augmented_assignment" {
 			// x += y keeps x's previous value flowing into the result;
@@ -645,6 +657,142 @@ func importAliases(root *sitter.Node, source []byte) map[string]string {
 	for k := range out {
 		if ambiguous[k] || defined[k] {
 			delete(out, k)
+		}
+	}
+	return out
+}
+
+// ---- Phase 2 (WP2a) attributes ---------------------------------------------
+
+// setImportFacts records import_kind (import|from|star) and import_bindings
+// entries "local|imported|source":
+//
+//	import a.b          -> a||a.b
+//	import a.b as c     -> c||a.b
+//	from .x import f as g -> g|f|.x
+//	from m import *     -> *|*|m
+func setImportFacts(n *ir.IRNode, node *sitter.Node, source []byte) {
+	var out []string
+	if node.Type() == "import_statement" {
+		n.Attrs["import_kind"] = "import"
+		for i := 0; i < int(node.NamedChildCount()); i++ {
+			c := node.NamedChild(i)
+			switch c.Type() {
+			case "dotted_name":
+				full := compactSpace(c.Content(source))
+				local := full
+				if j := strings.IndexByte(local, '.'); j >= 0 {
+					local = local[:j]
+				}
+				out = append(out, local+"||"+full)
+			case "aliased_import":
+				name, alias := c.ChildByFieldName("name"), c.ChildByFieldName("alias")
+				if name != nil && alias != nil {
+					out = append(out, compactSpace(alias.Content(source))+"||"+compactSpace(name.Content(source)))
+				}
+			}
+		}
+	} else {
+		n.Attrs["import_kind"] = "from"
+		mod := node.ChildByFieldName("module_name")
+		if mod == nil {
+			return
+		}
+		module := compactSpace(mod.Content(source))
+		for i := 0; i < int(node.NamedChildCount()); i++ {
+			c := node.NamedChild(i)
+			if c.StartByte() == mod.StartByte() && c.EndByte() == mod.EndByte() {
+				continue
+			}
+			switch c.Type() {
+			case "wildcard_import":
+				n.Attrs["import_kind"] = "star"
+				out = append(out, "*|*|"+module)
+			case "dotted_name":
+				nm := compactSpace(c.Content(source))
+				out = append(out, nm+"|"+nm+"|"+module)
+			case "aliased_import":
+				name, alias := c.ChildByFieldName("name"), c.ChildByFieldName("alias")
+				if name != nil && alias != nil {
+					out = append(out, compactSpace(alias.Content(source))+"|"+compactSpace(name.Content(source))+"|"+module)
+				}
+			}
+		}
+	}
+	if len(out) > 0 {
+		n.Attrs["import_bindings"] = out
+	}
+}
+
+// paramDefaults returns the default expression text of each parameter, in the
+// same order and with the same skipping rules as walkParams ("" when none).
+func paramDefaults(node *sitter.Node, source []byte) []string {
+	params := node.ChildByFieldName("parameters")
+	if params == nil {
+		return nil
+	}
+	var out []string
+	for i := 0; i < int(params.ChildCount()); i++ {
+		p := params.Child(i)
+		switch p.Type() {
+		case "identifier":
+			out = append(out, "")
+		case "default_parameter", "typed_default_parameter":
+			if p.ChildByFieldName("name") == nil {
+				continue
+			}
+			def := ""
+			if v := p.ChildByFieldName("value"); v != nil {
+				def = compactSpace(v.Content(source))
+			}
+			out = append(out, def)
+		case "typed_parameter", "list_splat_pattern", "dictionary_splat_pattern":
+			for j := 0; j < int(p.ChildCount()); j++ {
+				if p.Child(j).Type() == "identifier" {
+					out = append(out, "")
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
+// allNames returns the string entries of a module-level `__all__ = [..]` /
+// `(..)` literal; nil when absent or when any element is not a plain string.
+func allNames(root *sitter.Node, source []byte) []string {
+	var out []string
+	for i := 0; i < int(root.NamedChildCount()); i++ {
+		st := root.NamedChild(i)
+		if st.Type() != "expression_statement" || st.NamedChildCount() == 0 {
+			continue
+		}
+		as := st.NamedChild(0)
+		if as.Type() != "assignment" {
+			continue
+		}
+		lhs, rhs := as.ChildByFieldName("left"), as.ChildByFieldName("right")
+		if lhs == nil || rhs == nil || lhs.Content(source) != "__all__" {
+			continue
+		}
+		if rhs.Type() != "list" && rhs.Type() != "tuple" {
+			out = nil
+			continue
+		}
+		var names []string
+		ok := true
+		for j := 0; j < int(rhs.NamedChildCount()); j++ {
+			e := rhs.NamedChild(j)
+			if e.Type() != "string" {
+				ok = false
+				break
+			}
+			names = append(names, unquoteLiteral(e.Content(source)))
+		}
+		if ok {
+			out = names
+		} else {
+			out = nil
 		}
 	}
 	return out

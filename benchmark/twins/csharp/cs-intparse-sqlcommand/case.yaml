@@ -1,0 +1,4 @@
+id: cs-intparse-sqlcommand
+rules: [ZS-CS-002]
+cwes: [CWE-89]
+mechanism: sanitizer:int-cast

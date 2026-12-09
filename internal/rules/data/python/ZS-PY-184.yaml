@@ -27,6 +27,7 @@ references:
 tags: [command-injection, asyncio, subprocess]
 match:
   kind: call
+  any_callee: true
   filters:
     - any_of:
         - callee_pattern: "^asyncio\\.create_subprocess_shell$"

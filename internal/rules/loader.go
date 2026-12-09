@@ -1,7 +1,10 @@
 package rules
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -40,12 +43,19 @@ type ruleYAML struct {
 	SkipContexts  []string  `yaml:"skip_contexts"`
 	// Frameworks: see rules.Rule.
 	Frameworks []string `yaml:"frameworks"`
+	// SinkKind: see rules.Rule.
+	SinkKind string `yaml:"sink_kind"`
 }
 
 type matchYAML struct {
 	Kind          string       `yaml:"kind"`
 	Callee        string       `yaml:"callee"`
 	CalleeSuffix  bool         `yaml:"callee_suffix"`
+	// CalleePattern at match level is a regex over the callee text. It is
+	// converted into a leading callee_pattern filter (see convertMatch).
+	CalleePattern string `yaml:"callee_pattern"`
+	// AnyCallee declares that a call rule with no callee limit is deliberate.
+	AnyCallee     bool         `yaml:"any_callee"`
 	Identifier    string       `yaml:"identifier"`
 	Literal       string       `yaml:"literal"`
 	LHSIdentifier string       `yaml:"lhs_identifier"`
@@ -137,6 +147,21 @@ type exceptYAML struct {
 type defaultLoader struct {
 	fsys      fs.FS     // nil = OS filesystem
 	validator Validator // shared validator instance (stateless, reused for all rules)
+	opts      LoaderOptions
+}
+
+// LoaderOptions tunes rule decoding. The zero value is strict: an unknown key
+// in a rule file is an error.
+type LoaderOptions struct {
+	// AllowUnknownFields makes an unknown key a warning instead of an error.
+	AllowUnknownFields bool
+	// Warnf receives one message per file with unknown keys (lenient mode only).
+	Warnf func(string, ...any)
+}
+
+// NewLoaderWithOptions returns a Loader with explicit decoding options.
+func NewLoaderWithOptions(fsys fs.FS, o LoaderOptions) Loader {
+	return &defaultLoader{fsys: fsys, validator: NewValidator(), opts: o}
 }
 
 // NewLoader returns a Loader. Pass an fs.FS to read from it (e.g. EmbeddedFS);
@@ -203,7 +228,7 @@ func (l *defaultLoader) readFile(source string) ([]byte, error) {
 
 func (l *defaultLoader) parseYAML(source string, data []byte) ([]*Rule, error) {
 	var ry ruleYAML
-	if err := yaml.Unmarshal(data, &ry); err != nil {
+	if err := l.decode(source, data, &ry); err != nil {
 		return nil, fmt.Errorf("loader: parse %s: %w", source, err)
 	}
 	rule := &Rule{
@@ -229,8 +254,10 @@ func (l *defaultLoader) parseYAML(source string, data []byte) ([]*Rule, error) {
 		ReportAtDeclaration:     ry.ReportAtDeclaration,
 		SkipContexts:  ry.SkipContexts,
 		Frameworks:    ry.Frameworks,
+		SinkKind:      ry.SinkKind,
 		Match:         convertMatch(ry.Match),
 	}
+	applySinkKind(&rule.Match, resolveSinkKind(ry.SinkKind, ry.CWE))
 
 	if errs := l.validator.Validate(rule); len(errs) > 0 {
 		return nil, fmt.Errorf("loader: parse %s: rule %s failed validation: %s", source, rule.ID, strings.Join(errs, "; "))
@@ -239,20 +266,49 @@ func (l *defaultLoader) parseYAML(source string, data []byte) ([]*Rule, error) {
 	return []*Rule{rule}, nil
 }
 
+// decodeYAML decodes one document; an empty document is not an error.
+func decodeYAML(data []byte, strict bool, out any) error {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(strict)
+	if err := dec.Decode(out); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	return nil
+}
+
+// decode decodes strictly. In lenient mode a "field ... not found" error is
+// reported once through Warnf and the file is decoded again without checking.
+func (l *defaultLoader) decode(source string, data []byte, out any) error {
+	err := decodeYAML(data, true, out)
+	if err == nil || !l.opts.AllowUnknownFields || !strings.Contains(err.Error(), "not found in type") {
+		return err
+	}
+	if l.opts.Warnf != nil {
+		l.opts.Warnf("loader: %s: ignoring unknown rule field(s): %v", source, err)
+	}
+	*out.(*ruleYAML) = ruleYAML{}
+	return decodeYAML(data, false, out)
+}
+
 // convertMatch converts a matchYAML into a MatchPattern, recursing through any
 // nested filters. Shared by the top-level match and each filter's `not`
 // sub-pattern so that a `not` carries its full match shape (including its own
 // filters), not just kind/callee/identifier/literal.
 func convertMatch(m matchYAML) MatchPattern {
+	filters := convertFilters(m.Filters)
+	if m.CalleePattern != "" {
+		filters = append([]Filter{{CalleePattern: m.CalleePattern}}, filters...)
+	}
 	return MatchPattern{
 		Kind:          m.Kind,
 		Callee:        m.Callee,
 		CalleeSuffix:  m.CalleeSuffix,
+		AnyCallee:     m.AnyCallee,
 		Identifier:    m.Identifier,
 		Literal:       m.Literal,
 		LHSIdentifier: m.LHSIdentifier,
 		RHSLiteral:    m.RHSLiteral,
-		Filters:       convertFilters(m.Filters),
+		Filters:       filters,
 	}
 }
 
@@ -345,4 +401,47 @@ func convertArgKind(y *argKindYAML) *ArgumentKindPattern {
 		return nil
 	}
 	return &ArgumentKindPattern{Index: y.Index, Kinds: y.Kinds}
+}
+
+// cweSinkKind maps a CWE number to the sink kind inferred when a rule has no
+// sink_kind of its own.
+var cweSinkKind = map[string]string{
+	"89": "sql", "78": "shell", "77": "shell", "22": "path", "73": "path",
+	"79": "html", "601": "redirect", "94": "code", "95": "code", "90": "ldap",
+	"643": "xpath", "943": "nosql", "117": "log", "918": "url",
+	"502": "deserialization", "1336": "template",
+}
+
+// resolveSinkKind returns the explicit kind (lower-cased) or, when absent,
+// the kind inferred from the first CWE. "" means no kind.
+func resolveSinkKind(explicit string, cwes []string) string {
+	if k := strings.ToLower(strings.TrimSpace(explicit)); k != "" {
+		return k
+	}
+	if len(cwes) == 0 {
+		return ""
+	}
+	num := strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(cwes[0])), "CWE-")
+	return cweSinkKind[num]
+}
+
+// applySinkKind copies kind onto every filter in m (recursively) that checks
+// taint: TaintedArgument, TaintedRHS or Kwarg.
+func applySinkKind(m *MatchPattern, kind string) {
+	if kind == "" {
+		return
+	}
+	for i := range m.Filters {
+		f := &m.Filters[i]
+		if f.TaintedArgument || f.TaintedRHS || f.Kwarg != nil {
+			f.SinkKind = kind
+		}
+		if len(f.AnyOf) > 0 {
+			sub := MatchPattern{Filters: f.AnyOf} // shares the backing array
+			applySinkKind(&sub, kind)
+		}
+		if f.Not != nil {
+			applySinkKind(f.Not, kind)
+		}
+	}
 }

@@ -1,0 +1,33 @@
+id: ZS-JAVA-058
+lifecycle: released
+# Proof-gated (Phase 2 WP3, owner decision D1): ZS-JAVA-010 (retired 2026-11-07)
+# fires only on a real request source in the same file or on taint the cross-file fixpoint proved strong
+# (require_real_source), never on the weak seeding of every parameter.
+name: JDBC Statement execute/executeUpdate SQL Injection (Real Source)
+version: "1.0.0"
+language: java
+category: injection
+severity: high
+confidence: medium
+cwe:
+  - CWE-89
+owasp:
+  - "A05:2025"
+rationale: |
+  Building SQL text from attacker-controlled input lets the attacker change the query's structure (extra clauses, UNION SELECT, stacked statements) and read or modify arbitrary rows or bypass authentication. Exploitable wherever a request value reaches the query string unparameterised.
+description: |
+  A chained createStatement().execute*() call or a named Statement variable's executeUpdate/executeLargeUpdate receives a query (argument 0) built from a real request source or proven strong cross-file taint. JAVA-037 and JAVA-001 keep their own forms.
+message: "JDBC statement executed with a query built from request input — use a PreparedStatement with bind parameters"
+references:
+  - https://owasp.org/www-community/attacks/SQL_Injection
+tags: [sqli, injection, jdbc]
+match:
+  kind: call
+  callee_pattern: 'createStatement\(\)\.(execute|executeUpdate|executeLargeUpdate)$|(^|\.)\w*([sS]tmt|[sS]tatement)\.(executeUpdate|executeLargeUpdate)$'
+  filters:
+    - tainted_argument: true
+      tainted_argument_index: 0
+      require_real_source: true
+      exclude_bare_parameter: true
+      honor_sql_sanitizers: true
+fix_suggestion: "Replace Statement with PreparedStatement and bind values via setString()/setInt()."

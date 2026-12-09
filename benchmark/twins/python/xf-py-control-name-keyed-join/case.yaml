@@ -1,0 +1,8 @@
+id: xf-py-control-name-keyed-join
+rules: [ZS-PY-004]
+cwes: [CWE-89]
+mechanism: xfile
+requires_mechanism: false
+known_gap:
+  reason: "taint map is name-keyed"
+  ticket: PHASE3

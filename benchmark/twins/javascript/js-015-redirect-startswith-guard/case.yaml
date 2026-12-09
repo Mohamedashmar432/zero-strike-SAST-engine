@@ -1,0 +1,4 @@
+id: js-015-redirect-startswith-guard
+rules: [ZS-JS-015]
+cwes: [CWE-601]
+mechanism: guard:startswith-early-return

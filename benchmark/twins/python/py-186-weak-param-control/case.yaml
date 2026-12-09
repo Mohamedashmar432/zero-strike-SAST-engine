@@ -1,0 +1,5 @@
+id: py-186-weak-param-control
+rules: [ZS-PY-186]
+cwes: [CWE-89]
+mechanism: rule
+requires_mechanism: false

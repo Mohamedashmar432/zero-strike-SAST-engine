@@ -9,6 +9,10 @@ type Entry struct {
 	// finding on a later run. Findings are persisted separately via
 	// FindingStore/FindingCache, keyed by FilePath, not by this field.
 	FindingIDs []string
+	// DepsDigest is the cross-file dependency digest the findings were computed
+	// under (xfile.FileView.DepsDigest); "" when cross-file analysis was off for
+	// the file. A cached finding set is reusable only when this matches too.
+	DepsDigest string
 }
 
 // Cache stores and retrieves file scan results keyed by file path.

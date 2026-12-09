@@ -28,6 +28,7 @@ references:
 tags: [open-redirect, url-validation, incomplete-check]
 match:
   kind: call
+  any_callee: true
   filters:
     - any_of:
         - callee_pattern: "\\.(hostname|host)\\.endsWith$"

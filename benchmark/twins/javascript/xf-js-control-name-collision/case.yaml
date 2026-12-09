@@ -1,0 +1,5 @@
+id: xf-js-control-name-collision
+rules: [ZS-JS-045]
+cwes: [CWE-78]
+mechanism: xfile
+requires_mechanism: false

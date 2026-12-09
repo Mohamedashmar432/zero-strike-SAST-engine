@@ -1,0 +1,5 @@
+id: py-san-wrong-kind-html-escape
+rules: [ZS-PY-031]
+cwes: [CWE-78]
+mechanism: sanitizer:shlex.quote
+requires_mechanism: false
