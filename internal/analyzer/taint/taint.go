@@ -95,6 +95,17 @@ type Result struct {
 	// fact (an incoming-parameter seed or a resolved call's summary). Empty
 	// unless Options.XFile was set.
 	XFile map[string]bool
+
+	// Flow is the position-indexed overlay (see flow.go). Nil in legacy mode and
+	// for languages other than Python, JS, TS and Java.
+	Flow *FlowMap
+
+	// CleanMembers maps the name of a validated DTO parameter (Java @Valid) to
+	// the members whose value its bean-validation constraints proved clean: a
+	// field name for a field read, "()" plus the accessor for a getter call
+	// (see CleanMemberRead). The parameter itself stays tainted for every other
+	// use. Empty in legacy mode.
+	CleanMembers map[string]map[string]bool
 }
 
 // Build walks file in source order and returns the set of variable names
@@ -255,7 +266,25 @@ func BuildContextWithOptions(file *ir.IRFile, symbols symboltable.SymbolTable, d
 		xe.applySeeds(xJoined, xOrder, tainted, reasons, weak, residual)
 	}
 
+	// WP7b: bean-validation guards (see validation.go).
+	var cleanMembers map[string]map[string]bool
+	if !o.Legacy {
+		tr := newTypeResolver(file, o.XFile)
+		clearValidatedParams(file, tr, func(p string) {
+			delete(tainted, p)
+			delete(reasons, p)
+			delete(weak, p)
+			delete(xvars, p)
+		})
+		cleanMembers = buildCleanMembers(file, tr)
+		consts.setValidation(cleanMembers, buildQuoteEscapes(file), schemaEntries(file))
+	}
+
+	// directSrc marks assignments whose taint is a matched source (no upstream
+	// name involved), from the final walk; BuildFlow turns them into FlowTainted.
+	directSrc := map[*ir.IRNode]bool{}
 	walkAssignments := func() {
+		directSrc = map[*ir.IRNode]bool{}
 		ir.Walk(file.Root, func(n *ir.IRNode) bool {
 			if n.Kind != ir.NodeKindAssignment {
 				return true
@@ -264,11 +293,22 @@ func BuildContextWithOptions(file *ir.IRFile, symbols symboltable.SymbolTable, d
 			if lhs == "" {
 				return true
 			}
+			if skipNameMapWrite(n) {
+				return true
+			}
 			xe.reset()
 			verdict, reason, ref, res := assignmentVerdict(n, pats, summaries, consts, symbols, tainted, weak, residual, file.Language, o.Legacy, xe)
+			if !verdict && classLevel(n) {
+				// A class-body attribute is not a variable of any function: its
+				// clean value must not clear a same-named parameter.
+				return true
+			}
 			aug, _ := n.Attrs["augmented"].(bool)
+			if verdict && ref == "" && !aug && !(xe != nil && xe.weakResult) {
+				directSrc[n] = true
+			}
 			sc := sqlClass(n, pats, tainted, sqlSafe)
-			for _, name := range lhsNames(lhs) {
+			for _, name := range taintTargetNames(lhs) {
 				v, rs, rf := verdict, reason, ref
 				wasTainted := tainted[name]
 				if aug && !v && tainted[name] {
@@ -359,7 +399,10 @@ func BuildContextWithOptions(file *ir.IRFile, symbols symboltable.SymbolTable, d
 			walkAssignments()
 		}
 	}
-	res := Result{Tainted: tainted, Reasons: reasons, Paths: paths, Weak: weak, PathSafe: pathSafe, SQLSafe: sqlSafe, ParamsOnly: paramsOnly, Residual: residual, ConstTables: constTables, XFile: xvars}
+	res := Result{Tainted: tainted, Reasons: reasons, Paths: paths, Weak: weak, PathSafe: pathSafe, SQLSafe: sqlSafe, ParamsOnly: paramsOnly, Residual: residual, ConstTables: constTables, XFile: xvars, CleanMembers: cleanMembers}
+	if !o.Legacy {
+		res.Flow = BuildFlow(file, o.XFile, directSrc)
+	}
 	if fw != nil {
 		res.FrameworkSources = fw.sources
 	}
@@ -459,6 +502,68 @@ func lhsNames(lhs string) []string {
 	return out
 }
 
+// taintTargetNames is lhsNames plus JS/TS destructuring: `{ a, b: c = 1, ...r }`
+// and `[a, b]` bind a, c and r (and a, b), so `const { userName } = req.body`
+// taints userName. Used only where taint is written to the name map.
+func taintTargetNames(lhs string) []string {
+	t := strings.TrimSpace(lhs)
+	if len(t) < 2 || (t[0] != '{' && t[0] != '[') {
+		return lhsNames(lhs)
+	}
+	var out []string
+	var walk func(p string)
+	walk = func(p string) {
+		p = strings.TrimSpace(p)
+		if len(p) >= 2 && (p[0] == '{' || p[0] == '[') && (p[len(p)-1] == '}' || p[len(p)-1] == ']') {
+			depth, start := 0, 0
+			in := p[1 : len(p)-1]
+			for i := 0; i <= len(in); i++ {
+				if i == len(in) || (in[i] == ',' && depth == 0) {
+					walk(in[start:i])
+					start = i + 1
+					continue
+				}
+				switch in[i] {
+				case '{', '[', '(':
+					depth++
+				case '}', ']', ')':
+					depth--
+				}
+			}
+			return
+		}
+		// key: value  ->  value ; name = default -> name ; ...rest -> rest
+		d := 0
+		for i := 0; i < len(p); i++ {
+			switch p[i] {
+			case '{', '[', '(':
+				d++
+			case '}', ']', ')':
+				d--
+			case ':':
+				if d == 0 {
+					walk(p[i+1:])
+					return
+				}
+			case '=':
+				if d == 0 {
+					walk(p[:i])
+					return
+				}
+			}
+		}
+		p = strings.TrimPrefix(p, "...")
+		if p != "" && simpleIdent.MatchString(p) {
+			out = append(out, p)
+		}
+	}
+	walk(t)
+	if len(out) == 0 {
+		return lhsNames(lhs)
+	}
+	return out
+}
+
 // extendPath builds the source-to-sink location chain for a tainted
 // assignment n whose taint verdict came from referencing variable ref (empty
 // when n is itself a direct source match or an opaque same-file-call
@@ -506,11 +611,18 @@ func assignmentVerdict(n *ir.IRNode, pats languagePatterns, summaries map[string
 	if legacy {
 		xe = nil
 	}
+	// WP6: a conditional of constants, a parenthesised or concatenated
+	// constant, is one of a fixed set of values whatever its condition holds.
+	// Only the composite forms are decided here; a plain value keeps the
+	// verdict it always had.
+	if !legacy && len(n.Children) > 0 && IsCompositeConstExpr(lang, n.Children[len(n.Children)-1], nil) {
+		return false, "", "", nil
+	}
 	if legacy {
 		if matchesAny(pats.Sanitizers, rhs) {
 			return false, "", "", nil
 		}
-	} else if stripped, kinds, removed, ok := stripWithHelpers(n, rhs, byLang[lang], xe, &xstrong); ok {
+	} else if stripped, kinds, removed, ok := stripWithHelpers(n, rhs, consts.entries(byLang[lang]), xe, &xstrong); ok {
 		if matchesAny(pats.Sources, stripped) {
 			return true, rhs, "", nil
 		}
@@ -554,7 +666,11 @@ func assignmentVerdict(n *ir.IRNode, pats languagePatterns, summaries map[string
 		// A resolved call to a function whose summary is constant.
 		return false, "", "", nil
 	}
-	if ref, ok := rhsReferencesTainted(n, tainted); ok {
+	if r := consts.quoteEscaped(n, tainted, weak); r != nil {
+		// WP7b: a SQL string built only from quote-escaped values between quotes.
+		return false, "", "", r
+	}
+	if ref, ok := rhsReferencesTainted(n, tainted, consts.cleanMembers()); ok {
 		return true, "propagated from " + ref, ref, nil
 	}
 	if xe != nil {
@@ -596,7 +712,7 @@ func residualOf(text string, residual map[string]Residual, start SinkKindSet) *R
 // rhsReferencesTainted reports whether the assignment's right-hand-side
 // subtree contains an identifier already known to be tainted, and if so,
 // that identifier's name.
-func rhsReferencesTainted(assignment *ir.IRNode, tainted map[string]bool) (string, bool) {
+func rhsReferencesTainted(assignment *ir.IRNode, tainted map[string]bool, clean map[string]map[string]bool) (string, bool) {
 	if len(assignment.Children) == 0 {
 		return "", false
 	}
@@ -605,7 +721,7 @@ func rhsReferencesTainted(assignment *ir.IRNode, tainted map[string]bool) (strin
 		return rhsNode.Text, true
 	}
 	for _, d := range ir.Descendants(rhsNode) {
-		if d.Kind == ir.NodeKindIdentifier && tainted[d.Text] {
+		if d.Kind == ir.NodeKindIdentifier && tainted[d.Text] && !CleanMemberRead(d, clean) {
 			return d.Text, true
 		}
 	}

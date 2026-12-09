@@ -56,6 +56,22 @@ const (
 	TierQuality Tier = "quality"
 )
 
+// Proof labels (Finding.Metadata["proof"]) say what backs a SAST finding.
+const (
+	// ProofMetaKey is the Finding.Metadata key carrying the proof label.
+	ProofMetaKey = "proof"
+	// ProofFlow: a tainted value from a real source reaches the sink.
+	ProofFlow = "flow"
+	// ProofUnproven: the rule is taint-gated but only the structural match held.
+	ProofUnproven = "unproven"
+	// ProofPattern: the rule has no taint filter; the pattern is the whole claim.
+	ProofPattern = "pattern"
+	// TierReasonMetaKey records why the engine moved a finding off its rule's tier.
+	TierReasonMetaKey = "tier_reason"
+	// TierReasonUnproven: the rule's unproven_tier applied.
+	TierReasonUnproven = "unproven"
+)
+
 // IsDefault reports whether findings of this tier belong in default output.
 func (t Tier) IsDefault() bool { return t == "" || t == TierSecurity }
 

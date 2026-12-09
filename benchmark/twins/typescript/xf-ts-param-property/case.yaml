@@ -3,5 +3,5 @@ rules: [ZS-TS-043]
 cwes: [CWE-78]
 mechanism: xfile
 known_gap:
-  reason: "cross-file resolver not built"
+  reason: "cross-file on: safe/ still flagged at src/dao.ts:5 (ZS-TS-043); a constructor parameter property is not resolved as a typed field"
   ticket: WP7

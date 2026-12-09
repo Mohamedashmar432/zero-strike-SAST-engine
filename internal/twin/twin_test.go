@@ -17,7 +17,7 @@ import (
 
 func scan(dir string, o twin.ScanOptions) ([]core.Finding, error) {
 	pipe, err := pipeline.New(pipeline.ScanConfig{
-		RootPath: dir, WorkerCount: 1, NoCache: true, DisabledRules: o.Disabled, Precision: o.Precision, CrossFile: o.CrossFile,
+		RootPath: dir, WorkerCount: 1, NoCache: true, DisabledRules: o.Disabled, Precision: o.Precision, CrossFile: o.CrossFile, EnableSecrets: true,
 	})
 	if err != nil {
 		return nil, err

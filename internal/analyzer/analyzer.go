@@ -71,6 +71,8 @@ func (a *defaultAnalyzer) Analyze(_ context.Context, file *ir.IRFile) (*Analysis
 		ResidualTaint: tc.Residual,
 		ConstTables:   tc.ConstTables,
 		XFileVars:     tc.XFile,
+		Flow:          tc.Flow,
+		CleanMembers:  tc.CleanMembers,
 		XFile:         a.xfileView(),
 	}, nil
 }
@@ -145,12 +147,17 @@ type AnalysisResult struct {
 	// sanitizer neutralized them for specific sink kinds (see
 	// internal/analyzer/taint.Result.Residual). Empty in legacy mode.
 	ResidualTaint map[string]taint.Residual
+	// CleanMembers is taint.Result.CleanMembers: members of validated DTO
+	// parameters whose value bean validation proved clean.
+	CleanMembers map[string]map[string]bool
 	// ConstTables names module-level constant tables (filled by a later work
 	// package; empty here).
 	ConstTables map[string]bool
 	// XFileVars is the subset of TaintedVars whose taint came through a
 	// cross-file view fact (see internal/analyzer/taint.Result.XFile).
 	XFileVars map[string]bool
+	// Flow is the WP5 position-indexed taint overlay (nil in legacy mode).
+	Flow *taint.FlowMap
 	// XFile is the cross-file view the file was analysed with; nil when
 	// cross-file analysis is off. The engine reads call summaries from it.
 	XFile xfile.FileView

@@ -27,6 +27,8 @@ type fileCtx struct {
 	// residual is analyzer.AnalysisResult.ResidualTaint: variables cleaned
 	// only for some sink kinds (see taint.Residual).
 	residual map[string]taint.Residual
+	// cleanMembers is taint.Result.CleanMembers (bean-validation guards).
+	cleanMembers map[string]map[string]bool
 	// opts is the engine's Options; src is MatchContext.Source.
 	opts Options
 	src  []byte
@@ -40,6 +42,8 @@ type fileCtx struct {
 	view  xfile.FileView
 	xvars map[string]bool
 	cross bool
+	// flow is the WP5 flow overlay (nil in legacy mode).
+	flow *taint.FlowMap
 	// paramsOnly is the subset of tainted whose only source is string-valued
 	// (req.params); see taint.Result.ParamsOnly.
 	paramsOnly map[string]bool
@@ -52,6 +56,13 @@ type fileCtx struct {
 	asBinds map[string][]*ir.IRNode // `with X as name` -> as_pattern nodes
 	bound   map[string]bool         // names bound by params, loops, tuple unpacking, augmented assignment
 	constMu map[string]int8         // memo: 1 constant, -1 not, 0 in progress
+
+	// WP6: constObj memoises constObjectSafe; san/sanMemo carry the sanitiser
+	// callee regex of an argument_not_constant_sanitizer evaluation and its
+	// per-regex constMu (see isSanitizedConst).
+	constObj map[string]bool
+	san      *regexp.Regexp
+	sanMemo  map[string]map[string]int8
 
 	// consts maps module-level names bound exactly once, to a literal, to that
 	// literal's value, so argument_literal_matches sees through a named
@@ -142,6 +153,10 @@ func evalContextFilters(f rules.Filter, n *ir.IRNode, fc *fileCtx) bool {
 			i += len(args)
 		}
 		if i >= 0 && i < len(args) && (fc.isConstant(args[i]) || fc.xfileConstCall(args[i])) {
+			return false
+		}
+		if i >= 0 && i < len(args) && f.ArgumentNotConstantSanitizer != "" && !fc.opts.Legacy &&
+			fc.isSanitizedConst(args[i], cachedRegexp(f.ArgumentNotConstantSanitizer)) {
 			return false
 		}
 		// Path.open() takes no path argument: the receiver is the path, so
@@ -267,10 +282,10 @@ func isSimpleName(s string) bool {
 // path folding (see isConstPath).
 func (fc *fileCtx) isConstant(n *ir.IRNode) bool {
 	if fc.lang == core.LangPython {
-		return fc.isConstPath(n, 0)
+		return fc.isConstPath(n, 0) || fc.isCompositeConst(n)
 	}
 	if n.Kind != ir.NodeKindLiteral {
-		return false
+		return fc.isCompositeConst(n)
 	}
 	for _, d := range ir.Descendants(n) {
 		if d.Kind == ir.NodeKindIdentifier || d.Kind == ir.NodeKindCall || d.Kind == ir.NodeKindAttribute {
@@ -308,6 +323,9 @@ func (fc *fileCtx) isConstPath(n *ir.IRNode, depth int) bool {
 	}
 	switch n.Kind {
 	case ir.NodeKindLiteral:
+		if fc.san != nil {
+			return fc.literalConstSan(n, depth)
+		}
 		// An f-string is constant only when every interpolated name is.
 		for _, d := range ir.Descendants(n) {
 			if d.Kind == ir.NodeKindCall {
@@ -333,9 +351,12 @@ func (fc *fileCtx) isConstPath(n *ir.IRNode, depth int) bool {
 		if len(n.Children) == 0 {
 			return false
 		}
+		if fc.san != nil && fc.san.MatchString(calleeText(n)) {
+			return true
+		}
 		callee := n.Children[0]
 		switch {
-		case constPathFuncs[fc.canonicalAlias(calleeText(n))] && callee.Kind != ir.NodeKindCall:
+		case (constPathFuncs[fc.canonicalAlias(calleeText(n))] || (!fc.opts.Legacy && fc.canonicalAlias(calleeText(n)) == "tempfile.gettempdir")) && callee.Kind != ir.NodeKindCall:
 		case callee.Kind == ir.NodeKindAttribute && len(callee.Children) >= 2:
 			m := callee.Children[len(callee.Children)-1]
 			if m.Kind != ir.NodeKindIdentifier || !constPathMethods[m.Text] || !fc.isConstPath(callee.Children[0], depth+1) {

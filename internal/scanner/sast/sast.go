@@ -294,6 +294,14 @@ func (s *SASTScanner) processFile(ctx context.Context, entry walker.FileEntry, v
 				f.Metadata = map[string]string{}
 			}
 			f.Metadata["role"] = "test"
+		} else if !s.legacy && entry.Role != walker.RoleTest && f.Tier.IsDefault() && walker.ContentLooksLikeTool(lang, source, highFrameworkNames(irFile.Frameworks), walker.HasToolDirSegment(s.relPath(entry.Path))) {
+			// A CLI tool or dev script (no request source, no web framework, two
+			// content signals): demoted to the quality tier, never dropped.
+			f.Tier = core.TierQuality
+			if f.Metadata == nil {
+				f.Metadata = map[string]string{}
+			}
+			f.Metadata["role"] = "tool"
 		}
 		fileFindings = append(fileFindings, f)
 	}
@@ -421,6 +429,11 @@ func (s *SASTScanner) loadOrBuildIR(ctx context.Context, path string, lang core.
 
 	// Write-through to the AST cache. A write failure is ignored rather than
 	// failing the scan, for the same reason as the finding-cache write above.
+	// A no-op cache (--no-cache) would discard the bytes, so skip the JSON
+	// encode entirely (it was ~2% of a no-cache scan, once per pass).
+	if _, noop := s.astCache.(cache.NoopASTCache); noop {
+		return irFile, warnings, nil
+	}
 	if data, ok := encodeIR(irFile); ok {
 		_ = s.astCache.SetIR(path, contentHash, data)
 	}
@@ -443,4 +456,13 @@ func (s *SASTScanner) buildIR(ctx context.Context, path string, lang core.Langua
 		warnings[i] = w.Message
 	}
 	return irFile, warnings, buildErr
+}
+
+// highFrameworkNames lists the file-evidence (high-confidence) framework hits.
+func highFrameworkNames(hits []ir.FrameworkHit) []string {
+	var out []string
+	for _, h := range hits {
+		out = append(out, h.Name)
+	}
+	return out
 }

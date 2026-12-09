@@ -1,0 +1,4 @@
+id: js-060-nosql-named-collection-var
+rules: [ZS-JS-060, ZS-JS-128]
+cwes: [CWE-943]
+mechanism: rule

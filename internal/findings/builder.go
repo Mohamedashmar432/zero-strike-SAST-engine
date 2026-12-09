@@ -122,6 +122,21 @@ func BuildFinding(result engine.MatchResult, mc *engine.MatchContext, source []b
 		Tier:         result.Rule.Tier,
 	}
 	core.SetEvidence(&f, evidenceLevel)
+
+	// Proof label: flow when the evidence is a data-flow; unproven when the rule is
+	// taint-gated but only matched; pattern when the rule has no taint filter.
+	switch {
+	case evidenceLevel == core.EvidenceDataFlow || evidenceLevel == core.EvidenceCrossFile:
+		f.Metadata[core.ProofMetaKey] = core.ProofFlow
+	case result.Rule.HasTaintFilter():
+		f.Metadata[core.ProofMetaKey] = core.ProofUnproven
+		if result.Rule.UnprovenTier != "" {
+			f.Tier = result.Rule.UnprovenTier
+			f.Metadata[core.TierReasonMetaKey] = core.TierReasonUnproven
+		}
+	default:
+		f.Metadata[core.ProofMetaKey] = core.ProofPattern
+	}
 	return f
 }
 

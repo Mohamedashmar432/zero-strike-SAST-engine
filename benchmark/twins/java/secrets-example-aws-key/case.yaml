@@ -1,0 +1,5 @@
+id: secrets-example-aws-key
+rules: [ZS-SEC-001]
+cwes: [CWE-798]
+mechanism: rule
+requires_mechanism: false

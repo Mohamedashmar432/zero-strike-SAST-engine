@@ -16,6 +16,40 @@ import (
 type constInfo struct {
 	defCount map[string]int
 	tables   map[string]bool
+
+	// WP7b validation facts (see validation.go); set once before the walk.
+	clean map[string]map[string]bool
+	esc   *quoteEscapes
+	extra []Sanitizer
+}
+
+func (c *constInfo) setValidation(clean map[string]map[string]bool, esc *quoteEscapes, extra []Sanitizer) {
+	if c != nil {
+		c.clean, c.esc, c.extra = clean, esc, extra
+	}
+}
+
+func (c *constInfo) cleanMembers() map[string]map[string]bool {
+	if c == nil {
+		return nil
+	}
+	return c.clean
+}
+
+// entries returns the catalogue for the language plus the file's own schema
+// sanitizers.
+func (c *constInfo) entries(base []Sanitizer) []Sanitizer {
+	if c == nil || len(c.extra) == 0 {
+		return base
+	}
+	return append(append([]Sanitizer(nil), base...), c.extra...)
+}
+
+func (c *constInfo) quoteEscaped(n *ir.IRNode, tainted, weak map[string]bool) *Residual {
+	if c == nil || c.esc == nil {
+		return nil
+	}
+	return quoteEscapedConcat(n, c.esc, tainted, weak)
 }
 
 // constLiteral matches a single scalar literal: a quoted string without

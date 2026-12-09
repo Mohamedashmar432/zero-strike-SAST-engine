@@ -12,8 +12,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/analyzer"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/cache"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/core"
+	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/detector"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/findings"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/fwdetect"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/ir"
@@ -109,7 +111,7 @@ func New(cfg ScanConfig) (*ScanPipeline, error) {
 		ruleSetHash = hex.EncodeToString(sum[:])
 	}
 
-	crossFile := cfg.CrossFile == "on" && cfg.Precision != "legacy"
+	crossFile := cfg.CrossFile != "off" && cfg.Precision != "legacy"
 	if crossFile {
 		sum := sha256.Sum256([]byte(ruleSetHash + "|xfile|on"))
 		ruleSetHash = hex.EncodeToString(sum[:])
@@ -122,7 +124,7 @@ func New(cfg ScanConfig) (*ScanPipeline, error) {
 	sastScanner := sast.NewWithOptions(allRules, cfg.RootPath, findingCache, astCache, cfg.EnableGraphs, cfg.WorkerCount, sast.Options{Precision: cfg.Precision, CrossFile: crossFile, Summaries: summaryCache})
 	scanners = append(scanners, sastScanner)
 	if cfg.EnableSecrets {
-		scanners = append(scanners, secrets.New())
+		scanners = append(scanners, toolRoleSecrets{inner: secrets.New(), root: cfg.RootPath, legacy: cfg.Precision == "legacy"})
 	}
 	if cfg.EnableSCA {
 		onError := cfg.SCAOnError
@@ -422,4 +424,52 @@ func (p *ScanPipeline) Run(ctx context.Context) (*ScanResult, error) {
 	}
 	result.Frameworks = p.sast.Frameworks()
 	return &result, nil
+}
+
+// toolRoleSecrets wraps the secrets scanner so a name-only (generic) secret in
+// a CLI tool or dev script is demoted to the quality tier with role "tool".
+// Provider-format keys (AWS, GitHub, PEM, ...) are never demoted: a real key
+// in a script is still a leak. Nothing is dropped.
+type toolRoleSecrets struct {
+	inner  *secrets.SecretsScanner
+	root   string
+	legacy bool
+}
+
+func (t toolRoleSecrets) Name() string                     { return t.inner.Name() }
+func (t toolRoleSecrets) Accepts(e walker.FileEntry) bool { return t.inner.Accepts(e) }
+
+func (t toolRoleSecrets) Scan(ctx context.Context, files []walker.FileEntry) ([]core.Finding, []analyzer.Diagnostic, error) {
+	out, diags, err := t.inner.Scan(ctx, files)
+	if t.legacy || len(out) == 0 {
+		return out, diags, err
+	}
+	det := detector.NewDetector()
+	verdict := map[string]bool{}
+	for i := range out {
+		f := &out[i]
+		if !f.Tier.IsDefault() || !secrets.IsGenericRule(f.RuleID) {
+			continue
+		}
+		path := f.Location.File
+		tool, seen := verdict[path]
+		if !seen {
+			if data, rerr := os.ReadFile(path); rerr == nil {
+				rel := path
+				if r, rerr := filepath.Rel(t.root, path); rerr == nil {
+					rel = r
+				}
+				tool = walker.ContentLooksLikeTool(det.Detect(path, data), data, nil, walker.HasToolDirSegment(rel))
+			}
+			verdict[path] = tool
+		}
+		if tool {
+			f.Tier = core.TierQuality
+			if f.Metadata == nil {
+				f.Metadata = map[string]string{}
+			}
+			f.Metadata["role"] = "tool"
+		}
+	}
+	return out, diags, err
 }

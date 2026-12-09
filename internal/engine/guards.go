@@ -437,8 +437,14 @@ func init() {
 
 	// ---- Java
 	javaMatches := v + `\.matches\(\s*"(?P<p>(?:[^"\\]|\\.)*)"\s*\)`
-	javaMatchCheck := func(_ *fileCtx, m map[string]string) bool { return safeCharsPlus(javaUnescape(m["p"])) }
+	javaMatchCheck := func(_ *fileCtx, m map[string]string) bool {
+		p := javaUnescape(m["p"])
+		return safeCharsPlus(p) || literalOnlyRegex(p)
+	}
 	javaForms = append(javaForms, pair("java.matches", javaMatches, `!\s*`+javaMatches, false, javaMatchCheck)...)
+	// Pattern.matches("<regex>", x): same semantics as x.matches("<regex>").
+	javaPMatches := `Pattern\.matches\(\s*"(?P<p>(?:[^"\\]|\\.)*)"\s*,\s*` + v + `\s*\)`
+	javaForms = append(javaForms, pair("java.pattern-matches", javaPMatches, `!\s*`+javaPMatches, false, javaMatchCheck)...)
 	javaContains := `(?P<c>` + identRE + `)\.contains\(\s*` + v + `\s*\)`
 	javaForms = append(javaForms, pair("java.contains", javaContains, `!\s*`+javaContains, false, memberCheck)...)
 	javaEq := `"(?:[^"\\]|\\.)*"\.equals\(\s*` + v + `\s*\)`
@@ -535,6 +541,9 @@ func (fc *fileCtx) guardsClean(a, sink *ir.IRNode, kind taint.SinkKind, kinded b
 		return false
 	}
 	redirect := kinded && kind == taint.KindRedirect
+	if kinded && (kind == taint.KindURL || kind == taint.KindRedirect) && fc.fixedOriginURL(a, sink) {
+		return true
+	}
 	if a.Kind != ir.NodeKindIdentifier {
 		return false
 	}
@@ -784,6 +793,152 @@ func (fc *fileCtx) underConstTableLookup(a, sink *ir.IRNode) bool {
 				return true
 			}
 		}
+	}
+	return false
+}
+
+// ---------------------------------------------------------------------------
+// literal-only regexes (Phase 3, WP8)
+
+// escLiteral matches a backslash followed by a non-alphanumeric character: an
+// escaped literal such as `\.` or `\/`. Alphanumeric escapes (`\d`, `\Q`) are
+// not literals and stay in place so they trip the metacharacter check.
+var escLiteral = regexp.MustCompile(`\\[^A-Za-z0-9]`)
+
+// literalOnlyRegex reports whether a (Java-unescaped) regex matches exactly
+// one constant string: once escaped literals are removed it holds no regex
+// metacharacter. String.matches and Pattern.matches anchor to the whole
+// input, so the guarded variable then equals that constant.
+func literalOnlyRegex(p string) bool {
+	if p == "" {
+		return false
+	}
+	rest := escLiteral.ReplaceAllString(p, "")
+	return !strings.ContainsAny(rest, `\.[](){}*+?|^$`)
+}
+
+// ---------------------------------------------------------------------------
+// fixed-origin URLs (URL and redirect sinks only)
+
+const originExpr = `(?:(?:window\.|document\.)?location\.origin)`
+const litHostRE = `https?://[^/?#@\\'"` + "`" + `\s{}$]+/`
+
+var (
+	// location.origin + "/x..." (the literal must not start "//" or "/\").
+	originConcat = regexp.MustCompile(`^` + originExpr + `\s*\+\s*(?:'/[^/\\']|"/[^/\\"])`)
+	originTmpl   = regexp.MustCompile("^`\\$\\{\\s*" + originExpr + "\\s*\\}/[^/\\\\]")
+	// "scheme://host/..." + x, `scheme://host/${x}`, f"scheme://host/{x}".
+	litConcat  = regexp.MustCompile(`^(?:'` + litHostRE + `[^'\\]*'|"` + litHostRE + `[^"\\]*")\s*\+`)
+	litTmpl    = regexp.MustCompile("^`" + litHostRE + "[^`]*\\$\\{")
+	litFString = regexp.MustCompile(`^[fF](?:'` + litHostRE + `[^'\\{]*\{|"` + litHostRE + `[^"\\{]*\{)`)
+	urlMutate  = `\.(?:host|hostname|href|origin|protocol|port)\s*=[^=]`
+)
+
+// topLevelClean refuses text with an operator that could change which operand
+// starts the URL (ternary, ||, &&, comparison, comma, assignment) outside
+// string literals and brackets.
+func topLevelClean(t string) bool {
+	var quote byte
+	depth := 0
+	for i := 0; i < len(t); i++ {
+		c := t[i]
+		if quote != 0 {
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '\'', '"', '`':
+			quote = c
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+		case '?', '|', '&', '=', '<', '>', ',', ';':
+			if depth == 0 {
+				return false
+			}
+		}
+	}
+	return quote == 0 && depth == 0
+}
+
+// fixedOriginURL reports whether sink argument a is a string built on a fixed
+// origin: location.origin followed by a "/..." literal, or a literal
+// scheme://host/ prefix, so only path and query are attacker-influenced. An
+// identifier is followed to its single assignment. The destination host is
+// then not attacker-controlled; a path walk on that host stays tolerated.
+func (fc *fileCtx) fixedOriginURL(a, sink *ir.IRNode) bool {
+	if fc.src == nil || a == nil || a == sink {
+		return false
+	}
+	// The scan visits sub-expressions of the argument too (the tainted part
+	// of "origin + '/x?' + t" is the identifier t), so test a and each
+	// enclosing expression up to the sink, never crossing another call.
+	for p := a; p != nil && p != sink; p = p.Parent {
+		if p != a && p.Kind == ir.NodeKindCall {
+			break
+		}
+		if fc.fixedOriginNode(p) {
+			return true
+		}
+	}
+	return false
+}
+
+func (fc *fileCtx) fixedOriginNode(a *ir.IRNode) bool {
+	if fc.src == nil || a == nil {
+		return false
+	}
+	js := fc.lang == core.LangJavaScript || fc.lang == core.LangTypeScript
+	var text string
+	if a.Kind == ir.NodeKindIdentifier {
+		fc.index()
+		as := fc.assigns[a.Text]
+		if len(as) != 1 || fc.bound[a.Text] {
+			return false
+		}
+		n := as[0]
+		eq := -1
+		for i, c := range n.Children {
+			if gLeaf(c) && c.Text == "=" {
+				eq = i
+				break
+			}
+		}
+		if eq < 0 || eq+1 >= len(n.Children) {
+			return false
+		}
+		rs, _, ok := fc.span(n.Children[eq+1])
+		_, re, ok2 := fc.span(n.Children[len(n.Children)-1])
+		if !ok || !ok2 || re < rs {
+			return false
+		}
+		text = string(fc.src[rs:re])
+		if regexp.MustCompile(`\b` + regexp.QuoteMeta(a.Text) + urlMutate).Match(fc.src) {
+			return false
+		}
+	} else {
+		s, e, ok := fc.span(a)
+		if !ok {
+			return false
+		}
+		text = string(fc.src[s:e])
+	}
+	text = strings.TrimSpace(stripOuterParens(text))
+	if text == "" || hasComment(text) || !topLevelClean(text) {
+		return false
+	}
+	switch {
+	case js && (originConcat.MatchString(text) || originTmpl.MatchString(text) || litTmpl.MatchString(text)):
+		return true
+	case litConcat.MatchString(text):
+		return true
+	case fc.lang == core.LangPython && litFString.MatchString(text):
+		return true
 	}
 	return false
 }

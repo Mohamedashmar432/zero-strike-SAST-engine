@@ -1,0 +1,4 @@
+id: java-guard-pattern-matches-literal
+rules: [ZS-JAVA-019]
+cwes: [CWE-918]
+mechanism: guard:pattern-matches-literal

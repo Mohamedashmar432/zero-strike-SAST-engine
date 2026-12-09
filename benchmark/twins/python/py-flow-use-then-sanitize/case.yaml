@@ -1,0 +1,5 @@
+id: py-flow-use-then-sanitize
+rules: [ZS-PY-031]
+cwes: [CWE-78]
+mechanism: flow
+requires_mechanism: false

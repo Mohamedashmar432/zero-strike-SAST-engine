@@ -80,7 +80,7 @@ func newSummary() *Summary {
 // enableGraphs opts into CFG/DFG-based path-sensitive taint reporting; it's
 // additive (see internal/analyzer.New) and shouldn't change which findings
 // fire, only whether TaintContext.Path is populated.
-func ScoreCorpus(ctx context.Context, dirs []CorpusDir, enableGraphs bool) (*Summary, error) {
+func ScoreCorpus(ctx context.Context, dirs []CorpusDir, enableGraphs bool, crossFile string) (*Summary, error) {
 	summary := newSummary()
 
 	for _, dir := range dirs {
@@ -92,6 +92,7 @@ func ScoreCorpus(ctx context.Context, dirs []CorpusDir, enableGraphs bool) (*Sum
 			IOCFeed:               iocFeedPath(dir),
 			EnableFrameworkChecks: true,
 			EnableGraphs:          enableGraphs,
+			CrossFile:             crossFile,
 			SCAOnError:            "warn",
 			IncludeTests:          dir.Manifest.IncludeTests,
 			IncludeHardening:      dir.Manifest.IncludeHardening,

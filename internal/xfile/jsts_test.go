@@ -404,3 +404,35 @@ func TestJSRegisteredViaResolveAll(t *testing.T) {
 		t.Fatalf("ResolveAll did not run the JS/TS resolver: %v", r.Targets)
 	}
 }
+
+func closureApp(extra ...Binding) (*ProjectIndex, *Resolution) {
+	dao := jsFile("lib/dao.js")
+	dao.Funcs = []Func{fn(dao.Path, "", "RunDao"), fn(dao.Path, "RunDao", "run")}
+	dao.Classes = []Class{{Name: "RunDao", CtorFunc: true, Methods: []int{1}}}
+	dao.Exports = []Export{{Name: "=", Local: "RunDao"}}
+	app := jsFile("app.js")
+	app.Imports = []Import{{Local: "RunDao", Imported: "", Source: "./lib/dao", Kind: "require"}}
+	outer := Func{ID: "app.js::H", Name: "H", Key: "1:0-9:1",
+		Locals: append([]Binding{{Name: "dao", TypeExpr: "RunDao", FromCall: 0, FromParam: -1}}, extra...)}
+	inner := Func{ID: "app.js::H.show", Name: "show", Class: "H", Key: "3:2-5:3"}
+	app.Funcs = []Func{outer, inner}
+	app.Calls = []CallSite{
+		{Func: 0, Callee: "RunDao", Name: "RunDao", New: true, RecvCall: -1},
+		{Func: 1, Callee: "dao.run", Recv: "dao", Name: "run", RecvCall: -1},
+	}
+	return run([]*FileFacts{dao, app}, nil)
+}
+
+func TestJSClosureReceiverFromEnclosingFunction(t *testing.T) {
+	x, r := closureApp()
+	if got := targetIDs(x, r, "app.js", 1); !reflect.DeepEqual(got, []string{"lib/dao.js::RunDao.run"}) {
+		t.Fatalf("closure receiver: %v", got)
+	}
+}
+
+func TestJSClosureReceiverReassignedStaysUnresolved(t *testing.T) {
+	x, r := closureApp(Binding{Name: "dao", TypeExpr: "Other", FromCall: -1, FromParam: -1})
+	if got := targetIDs(x, r, "app.js", 1); len(got) != 0 {
+		t.Fatalf("reassigned closure receiver resolved: %v", got)
+	}
+}

@@ -448,7 +448,7 @@ func scanCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&flagIncludeTests, "include-tests", false, "scan test/fixture paths too (tests/, testdata/, conftest.py, *_test.go, *.spec.ts, ...); off by default because production rule semantics do not hold there")
 	cmd.Flags().BoolVar(&flagIncludeHard, "include-hardening", false, "also report hardening- and quality-tier findings (missing SRI, unpinned first-party CI actions, missing helmet, bare except:, ...); off by default because they have no exploit path of their own. Excluded findings are always counted in Stats.TierExcluded")
 	cmd.Flags().StringVar(&flagGroupBy, "group-by", "", "group findings in the report: file|rule|severity|language (default: no grouping for json, severity for html; ignored by sarif)")
-	cmd.Flags().StringVar(&flagCrossFile, "cross-file", "off", "cross-file analysis: on | off (opt-in)")
+	cmd.Flags().StringVar(&flagCrossFile, "cross-file", "on", "cross-file analysis: on (default) | off (fallback)")
 	cmd.Flags().StringVar(&flagPrecision, "precision", "default", "precision mode: default | legacy (revision-12 behaviour, escape hatch)")
 	cmd.Flags().StringVar(&flagFailOnEv, "fail-on-evidence", "", "exit 1 only when a finding has at least this evidence level: matched|data-flow|cross-file-flow (default: any finding exits 1)")
 	cmd.Flags().StringVar(&flagServer, "server", "", "portal server base URL (enables report upload together with --token)")

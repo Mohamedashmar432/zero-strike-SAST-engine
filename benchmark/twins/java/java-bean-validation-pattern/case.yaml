@@ -1,0 +1,4 @@
+id: java-bean-validation-pattern
+rules: [ZS-JAVA-059]
+cwes: [CWE-89]
+mechanism: guard:bean-validation

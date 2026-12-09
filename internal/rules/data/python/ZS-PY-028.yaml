@@ -4,6 +4,7 @@ name: Open Redirect (Flask redirect)
 version: "1.0.0"
 language: python
 category: open-redirect
+sink_kind: redirect
 severity: medium
 confidence: medium
 cwe:

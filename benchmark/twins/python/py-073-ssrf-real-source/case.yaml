@@ -1,0 +1,4 @@
+id: py-073-ssrf-real-source
+rules: [ZS-PY-073]
+cwes: [CWE-918]
+mechanism: rule

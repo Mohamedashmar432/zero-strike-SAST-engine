@@ -1,0 +1,4 @@
+id: py-025-ssrf-real-source
+rules: [ZS-PY-025]
+cwes: [CWE-918]
+mechanism: rule

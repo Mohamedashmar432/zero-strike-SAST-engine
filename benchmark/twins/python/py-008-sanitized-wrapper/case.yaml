@@ -1,0 +1,4 @@
+id: py-008-sanitized-wrapper
+rules: [ZS-PY-008]
+cwes: [CWE-22]
+mechanism: sanitized-wrapper-const

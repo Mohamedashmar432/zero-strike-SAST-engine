@@ -623,6 +623,23 @@ func (ep entryPoint) classMatches(class *ir.IRNode) bool {
 	return false
 }
 
+// ClassBaseMatches reports whether any of this profile's class-shaped entry
+// points keys on a base class named one of names. Used by the cross-file view
+// to decide which framework evidence a project base class passes on.
+func (p *Profile) ClassBaseMatches(names []string) bool {
+	for _, ep := range p.entries {
+		if ep.classBases == nil {
+			continue
+		}
+		for _, n := range names {
+			if ep.classBases.MatchString(stripGenerics(n)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func stripGenerics(s string) string {
 	if i := strings.IndexByte(s, '<'); i >= 0 {
 		return s[:i]

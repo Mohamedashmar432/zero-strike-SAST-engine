@@ -1,0 +1,4 @@
+id: py-flow-class-field-vs-param
+rules: [ZS-PY-186]
+cwes: [CWE-89]
+mechanism: xfile

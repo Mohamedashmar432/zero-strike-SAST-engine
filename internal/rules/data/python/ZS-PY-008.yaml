@@ -47,4 +47,5 @@ match:
     # os.path.join(os.path.dirname(__file__), "data.json") is as fixed as a
     # literal; only the parts a caller can influence make a path traversable.
     - argument_not_constant: 0
+      argument_not_constant_sanitizer: '(?i)(sanitiz|safe_?name|secure_filename|basename)'
 fix_suggestion: "Validate the path with os.path.realpath() and confirm it stays within the allowed directory."

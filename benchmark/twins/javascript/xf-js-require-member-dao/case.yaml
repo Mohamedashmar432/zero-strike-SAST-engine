@@ -1,0 +1,4 @@
+id: xf-js-require-member-dao
+rules: [ZS-JS-060]
+cwes: [CWE-943]
+mechanism: xfile

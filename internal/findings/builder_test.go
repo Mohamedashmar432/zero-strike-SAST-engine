@@ -406,3 +406,66 @@ func TestSetEvidence_PreservesExistingMetadata(t *testing.T) {
 		t.Error("EvidenceRank table wrong")
 	}
 }
+
+func proofRule(tainted bool, tier core.Tier) *rules.Rule {
+	r := &rules.Rule{ID: "ZS-PY-002", Name: "n", Severity: core.SeverityHigh, Confidence: core.ConfidenceHigh, UnprovenTier: tier}
+	if tainted {
+		r.Match.Filters = []rules.Filter{{TaintedArgument: true}}
+	}
+	return r
+}
+
+func TestBuildFinding_ProofLabelTable(t *testing.T) {
+	cases := []struct {
+		name    string
+		tainted bool
+		weak    map[string]bool
+		taint   string
+		cross   bool
+		want    string
+	}{
+		{"filter+real source", true, nil, "cmd", false, core.ProofFlow},
+		{"filter+cross-file", true, nil, "cmd", true, core.ProofFlow},
+		{"filter+weak param", true, map[string]bool{"cmd": true}, "cmd", false, core.ProofUnproven},
+		{"filter+no taint", true, nil, "", false, core.ProofUnproven},
+		{"no filter", false, nil, "", false, core.ProofPattern},
+		{"no filter+taint var", false, nil, "cmd", false, core.ProofFlow},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, mc, node := evidenceFixture(c.weak)
+			f := findings.BuildFinding(engine.MatchResult{Rule: proofRule(c.tainted, ""), Node: node, TaintedVar: c.taint, CrossFile: c.cross}, mc, nil)
+			if got := f.Metadata[core.ProofMetaKey]; got != c.want {
+				t.Errorf("proof = %q, want %q", got, c.want)
+			}
+			if _, ok := f.Metadata[core.TierReasonMetaKey]; ok {
+				t.Error("tier_reason set without unproven_tier")
+			}
+		})
+	}
+}
+
+func TestBuildFinding_ProofAnyOfTaintCounts(t *testing.T) {
+	r := proofRule(false, "")
+	r.Match.Filters = []rules.Filter{{AnyOf: []rules.Filter{{Kwarg: &rules.KwargPattern{Name: "x"}}}}}
+	_, mc, node := evidenceFixture(nil)
+	f := findings.BuildFinding(engine.MatchResult{Rule: r, Node: node}, mc, nil)
+	if f.Metadata[core.ProofMetaKey] != core.ProofUnproven {
+		t.Errorf("any_of kwarg taint should count as taint-gated, got %q", f.Metadata[core.ProofMetaKey])
+	}
+}
+
+func TestBuildFinding_UnprovenTierOverride(t *testing.T) {
+	// unproven + opt-in: tier moves, reason recorded.
+	_, mc, node := evidenceFixture(map[string]bool{"cmd": true})
+	f := findings.BuildFinding(engine.MatchResult{Rule: proofRule(true, core.TierHardening), Node: node, TaintedVar: "cmd"}, mc, nil)
+	if f.Tier != core.TierHardening || f.Metadata[core.TierReasonMetaKey] != core.TierReasonUnproven {
+		t.Errorf("tier=%q reason=%q, want hardening/unproven", f.Tier, f.Metadata[core.TierReasonMetaKey])
+	}
+	// proven flow keeps the rule tier.
+	_, mc2, node2 := evidenceFixture(nil)
+	f2 := findings.BuildFinding(engine.MatchResult{Rule: proofRule(true, core.TierQuality), Node: node2, TaintedVar: "cmd"}, mc2, nil)
+	if f2.Tier != "" || f2.Metadata[core.ProofMetaKey] != core.ProofFlow {
+		t.Errorf("flow finding tier=%q proof=%q, want untouched", f2.Tier, f2.Metadata[core.ProofMetaKey])
+	}
+}

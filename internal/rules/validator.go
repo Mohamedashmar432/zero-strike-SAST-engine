@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/core"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/fwdetect"
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/ir"
 )
@@ -142,6 +143,16 @@ func (v *defaultValidator) Validate(rule *Rule) []string {
 	if !rule.Tier.IsValid() {
 		errs = append(errs, fmt.Sprintf("tier: invalid value %q (want security, hardening or quality)", rule.Tier))
 	}
+	if rule.UnprovenTier != "" {
+		switch {
+		case rule.UnprovenTier != core.TierHardening && rule.UnprovenTier != core.TierQuality:
+			errs = append(errs, fmt.Sprintf("unproven_tier: invalid value %q (want hardening or quality)", rule.UnprovenTier))
+		case !rule.HasTaintFilter():
+			errs = append(errs, "unproven_tier: only valid on a rule with a taint filter (tainted_argument, tainted_rhs or kwarg)")
+		case filtersRequireRealSource(rule.Match.Filters):
+			errs = append(errs, "unproven_tier: dead on a rule with require_real_source (an unproven match never fires)")
+		}
+	}
 	for _, c := range rule.SkipContexts {
 		if !validSkipContexts[c] {
 			errs = append(errs, fmt.Sprintf("skip_contexts: unknown context %q", c))
@@ -172,6 +183,7 @@ func validateFilters(where string, fs []Filter) []string {
 			"enclosing_function_mentions": f.EnclosingFunctionMentions,
 			"decorated_definition_mentions": f.DecoratedDefinitionMentions,
 			"argument_literal_matches":    f.ArgumentLiteralMatches,
+			"argument_not_constant_sanitizer": f.ArgumentNotConstantSanitizer,
 		} {
 			if re == "" {
 				continue
@@ -196,6 +208,9 @@ func validateFilters(where string, fs []Filter) []string {
 					errs = append(errs, fmt.Sprintf("%s.logged_identifier.%s: %v", at, name, err))
 				}
 			}
+		}
+		if f.ArgumentNotConstantSanitizer != "" && f.ArgumentNotConstant == nil {
+			errs = append(errs, at+".argument_not_constant_sanitizer: requires argument_not_constant")
 		}
 		if f.ArgumentLiteralIndex != nil && f.ArgumentLiteralMatches == "" {
 			errs = append(errs, at+".argument_literal_index: requires argument_literal_matches")

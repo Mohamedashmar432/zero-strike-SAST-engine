@@ -15,14 +15,14 @@ owasp:
 rationale: |
   Rule engines, report builders and "custom formula" features pass user
   strings to MVEL.eval/evalToString/executeExpression, Ognl.getValue/
-  setValue, Velocity.evaluate, or a generic *.eval/evaluate call. Each of
+  setValue, Velocity.evaluate, or an eval/evaluate call on an engine-like receiver. Each of
   these executes arbitrary Java for whoever controls the expression (e.g.
   via Runtime.getRuntime().exec() reachable through the expression
   language), unlike XPath's evaluate which is excluded here and covered
   separately.
 description: |
   Detects calls to MVEL.eval/evalToString/executeExpression, Ognl.getValue/
-  setValue, Velocity.evaluate, or any *.eval/evaluate method, where an
+  setValue, Velocity.evaluate, or eval/evaluate on an engine-like receiver (engine, nashorn, groovy, shell, interpreter, spel, parser, expression), where an
   argument traces back to a real untrusted source, excluding XPath's
   evaluate (already covered by the XPath injection rules).
 message: "Expression/script engine evaluated a tainted expression — remote code execution risk"
@@ -31,7 +31,7 @@ references:
 tags: [injection, expression-language, rce]
 match:
   kind: call
-  callee_pattern: "^(MVEL\\.(eval|evalToString|executeExpression)|Ognl\\.(getValue|setValue)|Velocity\\.evaluate|[A-Za-z_$][\\w$]*\\.(eval|evaluate))$"
+  callee_pattern: "^(MVEL\\.(eval|evalToString|executeExpression)|Ognl\\.(getValue|setValue)|Velocity\\.evaluate|(?i:[A-Za-z_$]*(engine|scriptEngine|js|nashorn|groovy|shell|interpreter|spel|parser|expression)[\\w$]*)\\.(eval|evaluate))$"
   filters:
     - tainted_argument: true
       require_real_source: true

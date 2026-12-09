@@ -174,7 +174,7 @@ func (j *jsRes) lookupName(f int, name string, depth int, seen map[string]bool) 
 		}
 	}
 	for _, b := range ff.ModuleBindings {
-		if b.Name != name || j.isRequireBinding(ff, b) {
+		if b.Name != name || j.isRequireBinding(ff, b) || isRequireImportLocal(ff, name) {
 			continue
 		}
 		declared = true
@@ -212,6 +212,20 @@ func (j *jsRes) isRequireBinding(ff *FileFacts, b Binding) bool {
 	}
 	cal := ff.Calls[b.FromCall].Callee
 	return cal == "require" || strings.HasPrefix(cal, "require(") || strings.HasPrefix(cal, "import(")
+}
+
+// isRequireImportLocal reports whether name is the local of a CommonJS
+// require import (`const D = require('./m').D`). That declaration is also a
+// binding whose initialiser is a member access, not a call, so it carries no
+// FromCall; counting it as an untyped local would conflict with the import
+// candidate and leave the class unresolved.
+func isRequireImportLocal(ff *FileFacts, name string) bool {
+	for _, imp := range ff.Imports {
+		if imp.Local == name && imp.Kind == "require" {
+			return true
+		}
+	}
+	return false
 }
 
 func (j *jsRes) resolveImport(f int, imp Import, depth int, seen map[string]bool) ent {
@@ -643,7 +657,7 @@ func (j *jsRes) scopeEnt(f, fnIdx int, name string) (ent, bool) {
 		}
 		var cands []ent
 		for _, b := range fn.Locals {
-			if b.Name != name || j.isRequireBinding(ff, b) {
+			if b.Name != name || j.isRequireBinding(ff, b) || isRequireImportLocal(ff, name) {
 				continue
 			}
 			if c, ok := j.bindingType(f, fnIdx, b); ok {
@@ -655,8 +669,83 @@ func (j *jsRes) scopeEnt(f, fnIdx int, name string) (ent, bool) {
 		if len(cands) > 0 {
 			return reduceEnts(cands), true
 		}
+		// A free identifier in a nested function (arrow, callback) is the
+		// enclosing function's binding: `const dao = new Dao(db)` in a
+		// constructor function, used from `this.show = (req) => dao.byId(...)`.
+		// Only a name with exactly one binding there is used; a reassigned one
+		// is declared but unresolved.
+		for p := j.enclosingFunc(f, fnIdx); p >= 0; p = j.enclosingFunc(f, p) {
+			pf := &ff.Funcs[p]
+			for _, pn := range pf.Params {
+				if pn == name {
+					return ent{}, true
+				}
+			}
+			var bs []Binding
+			for _, b := range pf.Locals {
+				if b.Name == name {
+					bs = append(bs, b)
+				}
+			}
+			switch {
+			case len(bs) == 0:
+				continue
+			case len(bs) > 1:
+				return ent{}, true
+			case j.isRequireBinding(ff, bs[0]) || isRequireImportLocal(ff, name):
+				continue
+			}
+			if c, ok := j.bindingType(f, p, bs[0]); ok {
+				return ent{kind: entInst, cls: c}, true
+			}
+			return ent{}, true
+		}
 	}
 	return j.lookupName(f, name, 0, map[string]bool{})
+}
+
+// enclosingFunc is the index of the innermost function whose source range
+// strictly contains function fi's, or -1. Func.Key is "sl:sc-el:ec".
+func (j *jsRes) enclosingFunc(f, fi int) int {
+	ff := j.x.Files[f]
+	if fi < 0 || fi >= len(ff.Funcs) {
+		return -1
+	}
+	r, ok := keyRange(ff.Funcs[fi].Key)
+	if !ok {
+		return -1
+	}
+	best, bestR := -1, [4]int{}
+	for i := range ff.Funcs {
+		if i == fi {
+			continue
+		}
+		c, ok := keyRange(ff.Funcs[i].Key)
+		if !ok || c == r {
+			continue
+		}
+		if !rangeContains(c, r) {
+			continue
+		}
+		if best < 0 || rangeContains(bestR, c) {
+			best, bestR = i, c
+		}
+	}
+	return best
+}
+
+func keyRange(k string) ([4]int, bool) {
+	var r [4]int
+	n, err := fmt.Sscanf(k, "%d:%d-%d:%d", &r[0], &r[1], &r[2], &r[3])
+	return r, err == nil && n == 4
+}
+
+// rangeContains reports whether outer spans inner (equal ranges excluded by the caller).
+func rangeContains(outer, inner [4]int) bool {
+	if outer[0] > inner[0] || outer[0] == inner[0] && outer[1] > inner[1] {
+		return false
+	}
+	return outer[2] > inner[2] || outer[2] == inner[2] && outer[3] >= inner[3]
 }
 
 func (j *jsRes) member(e ent, seg string) ent {

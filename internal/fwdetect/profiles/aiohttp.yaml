@@ -1,0 +1,38 @@
+# aiohttp server: async handlers taking the request, registered through
+# app.router.add_*, web.get/post, RouteTableDef decorators; web.View methods.
+name: aiohttp
+languages: [python]
+
+# Server evidence only: a bare "import aiohttp" is usually the client library.
+file_evidence:
+  - label: imports aiohttp web
+    pattern: '(?m)^\s*(from\s+aiohttp\s+import\s+[^#\n]*\bweb\b|from\s+aiohttp\.web(_\w+)?\s+import|import\s+aiohttp\.web\b)'
+  - label: aiohttp app or router
+    pattern: '\bweb\.(Application|RouteTableDef|View)\b|\.router\.add_(get|post|put|delete|patch|route|view|routes)\('
+
+manifests:
+  - file: '(^|/)requirements[\w.-]*\.txt$'
+    contains: '(?im)^\s*aiohttp([<>=!~\[\s]|$)'
+    label: requirements.txt lists aiohttp
+  - file: '(^|/)pyproject\.toml$'
+    contains: '(?i)["'']\s*aiohttp\b'
+    label: pyproject.toml depends on aiohttp
+  - file: '(^|/)Pipfile$'
+    contains: '(?im)^\s*aiohttp\s*='
+    label: Pipfile lists aiohttp
+
+sources:
+  - 'request\.(post|json|text|read|query|match_info|rel_url|cookies|headers|content|multipart|query_string)\b'
+
+entry_points:
+  # async def handler(request): the request is the first parameter.
+  - first_param: '^request$'
+  - method_attrs: '(^|\.)(get|post|put|delete|patch|head|options|route)$'
+  - class_bases: '(^|\.)View$'
+    method_names: '^(get|post|put|patch|delete|head|options)$'
+
+params:
+  mode: all
+  weak: true
+  # The request object is not seeded: its accessors are explicit sources.
+  exclude_names: '^(self|cls|request)$'

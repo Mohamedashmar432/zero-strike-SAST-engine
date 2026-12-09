@@ -3,5 +3,5 @@ rules: [ZS-JS-045]
 cwes: [CWE-78]
 mechanism: xfile
 known_gap:
-  reason: "cross-file resolver not built"
+  reason: "cross-file on: safe/ still flagged at app.js:7 (ZS-JS-045); the sanitiser imported from another module is not recognised as clearing the value"
   ticket: WP7

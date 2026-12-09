@@ -1,0 +1,4 @@
+id: py-redirect-url-for-literal
+rules: [ZS-PY-028]
+cwes: [CWE-601]
+mechanism: rule

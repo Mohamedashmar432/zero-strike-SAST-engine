@@ -1,0 +1,4 @@
+id: xf-py-aiohttp-model
+rules: [ZS-PY-186]
+cwes: [CWE-89]
+mechanism: xfile

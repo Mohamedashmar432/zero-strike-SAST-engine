@@ -392,3 +392,9 @@ cases:
   - file: cases/vuln_pg_execute_real_source.py
     language: python
     expect: [{rule_id: ZS-PY-186, min_count: 1}]
+  - file: cases/clean_ssrf_cli_helper.py
+    language: python
+    expect: []
+  - file: cases/vuln_aiohttp_post_execute.py
+    language: python
+    expect: [{rule_id: ZS-PY-186, min_count: 1}]

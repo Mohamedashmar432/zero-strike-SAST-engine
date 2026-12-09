@@ -41,12 +41,22 @@ func TestPrecisionG2_ExecuteNeedsAJDBCReceiver(t *testing.T) {
 			t.Errorf("ZS-JAVA-037 must not fire on a non-JDBC execute: %s", src)
 		}
 	}
-	for _, recv := range []string{"statement", "stmt", "jdbcTemplate"} {
+	for _, recv := range []string{"statement", "stmt"} {
 		src := "class C { void m(HttpServletRequest request) { String n = request.getParameter(\"n\");\n" +
 			recv + ".execute(\"DELETE FROM t WHERE n = '\" + n + \"'\"); } }"
 		if !hasRule(matchJavaSource(t, idx, src), "ZS-JAVA-037") {
 			t.Errorf("ZS-JAVA-037 must still fire on %s.execute with a tainted query", recv)
 		}
+	}
+}
+
+// ZS-JAVA-059 owns JdbcTemplate.execute; ZS-JAVA-037 must not double-report it (Phase 3 WP2b).
+func TestPrecisionG2_JdbcTemplateExecuteIsNotReportedBy037(t *testing.T) {
+	idx := loadJavaRules(t)
+	src := "class C { void m(HttpServletRequest request) { String n = request.getParameter(\"n\");\n" +
+		"jdbcTemplate.execute(\"DELETE FROM t WHERE n = '\" + n + \"'\"); } }"
+	if hasRule(matchJavaSource(t, idx, src), "ZS-JAVA-037") {
+		t.Error("ZS-JAVA-037 must not fire on jdbcTemplate.execute (ZS-JAVA-059 owns it)")
 	}
 }
 

@@ -39,7 +39,13 @@ match:
     # every service/command/upload helper (commandExecutionService.execute,
     # super.execute, a bare execute(dir, cmd)), which is where the false
     # positives came from; none of those takes SQL.
-    - callee_matches: '(?i)(statement|stmt|jdbc|template|sql|query|conn|db)\w*\.execute$|(^|\.)st\.execute$'
+    - callee_matches: '(?i)(statement|stmt|sql|query|conn|db)\w*\.execute$|(^|\.)st\.execute$'
+    # JdbcTemplate/NamedParameterJdbcTemplate are owned by ZS-JAVA-059; "jdbc"
+    # also contains "db", so the receiver list above cannot exclude it alone.
+    - not:
+        kind: call
+        filters:
+          - callee_matches: '(?i)(jdbc|template)\w*\.execute$'
     - tainted_argument: true
       # The query string only. These APIs take the SQL first and bind
       # parameters afterwards, so a tainted value in a later argument is

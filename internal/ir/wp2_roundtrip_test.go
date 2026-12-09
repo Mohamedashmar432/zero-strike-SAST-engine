@@ -12,7 +12,7 @@ import (
 // TestRoundTrip_Phase2Attrs checks every Phase 2 list attribute survives a
 // JSON round trip as []string for each language (hand-built IR).
 func TestRoundTrip_Phase2Attrs(t *testing.T) {
-	keys := []string{"import_bindings", "all_names", "param_defaults", "exports", "implements", "field_types", "param_modifiers"}
+	keys := []string{"import_bindings", "all_names", "param_defaults", "exports", "implements", "field_types", "param_modifiers", "param_attr_args", "field_attrs", "field_getters"}
 	want := []string{"a|b|c", "", "d"}
 	for _, lang := range []core.Language{core.LangPython, core.LangJavaScript, core.LangTypeScript, core.LangJava} {
 		attrs := map[string]any{}
@@ -36,7 +36,7 @@ func TestRoundTrip_Phase2Attrs(t *testing.T) {
 			}
 		}
 	}
-	if ir.SchemaVersion != 4 {
-		t.Errorf("SchemaVersion = %d, want 4", ir.SchemaVersion)
+	if ir.SchemaVersion != 5 {
+		t.Errorf("SchemaVersion = %d, want 5", ir.SchemaVersion)
 	}
 }

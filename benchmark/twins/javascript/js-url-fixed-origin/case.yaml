@@ -1,0 +1,4 @@
+id: js-url-fixed-origin
+rules: [ZS-JS-037]
+cwes: [CWE-918]
+mechanism: fixed-origin-url

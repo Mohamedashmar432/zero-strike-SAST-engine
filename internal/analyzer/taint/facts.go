@@ -32,7 +32,7 @@ func ExtractFacts(file *ir.IRFile, rel string, symbols symboltable.SymbolTable) 
 		rel:     rel,
 		lang:    file.Language,
 		symbols: symbols,
-		cat:     byLang[file.Language],
+		cat:     append(append([]Sanitizer(nil), byLang[file.Language]...), schemaEntries(file)...),
 		hasCall: map[*ir.IRNode]bool{},
 		callIdx: map[*ir.IRNode]int{},
 		fnIdx:   map[*ir.IRNode]int{},
@@ -70,6 +70,10 @@ type funcCtx struct {
 	retSet  bool
 	retType string
 	retTyp  bool // every return so far is a class construction of retType
+	// WP7b (Java): handler is a request handler method; dto marks parameters
+	// that are validated DTOs, so a member read of one may be proved clean.
+	handler bool
+	dto     map[int]bool
 	locals  []xfile.Binding
 	this    []xfile.Binding
 }
@@ -494,6 +498,7 @@ func (e *extractor) collectDefs() {
 		}
 		if e.lang == core.LangJava {
 			e.javaClassFallback(n, &c)
+			classFacts(n, &c)
 		}
 		for _, ft := range strs(n, "field_types") {
 			p := strings.SplitN(ft, "|", 3)
@@ -748,12 +753,26 @@ func (e *extractor) processFunc(i int, n *ir.IRNode) {
 			}
 		}
 	}
+	if e.lang == core.LangJava {
+		ctx.handler = isHandlerMethod(n)
+	}
 	for pi, p := range f.Params {
 		if p == "" || p == "_" {
 			continue
 		}
 		ctx.params[p] = pi
+		if ctx.handler {
+			if _, ok := validatedDTOParam(n, pi); ok {
+				if ctx.dto == nil {
+					ctx.dto = map[int]bool{}
+				}
+				ctx.dto[pi] = true
+			}
+		}
 		switch {
+		case e.lang == core.LangJava && paramConstrained(n, pi) && !rebound(n, p):
+			// WP7b: a safe @Pattern or numeric constraint bounds the value.
+			ctx.sc.env[p] = xfile.Dep{Const: true}
 		case strong[p]:
 			f.Entry[pi] = xfile.Strong
 			ctx.sc.env[p] = xfile.Dep{Source: true}
@@ -916,6 +935,13 @@ func (e *extractor) assign(n *ir.IRNode, branch bool) {
 		return
 	}
 	if !simpleNames.MatchString(lhs) {
+		// JS/TS destructuring (`const { a, b } = req.body`): each bound name
+		// carries the right-hand side's dependence; no class binding is made.
+		if t := strings.TrimSpace(lhs); len(t) > 1 && (t[0] == '{' || t[0] == '[') {
+			for _, name := range taintTargetNames(lhs) {
+				e.setEnv(name, d, branch || aug)
+			}
+		}
 		return
 	}
 	names := lhsNames(lhs)
@@ -1190,6 +1216,29 @@ func receiverBase(callee *ir.IRNode) *ir.IRNode {
 	return n
 }
 
+// memberOf returns the validated-DTO member an argument expression is exactly
+// (form.getUsername(), form.name), or the handler parameter itself (an enum
+// type is clean); nil otherwise. The solver decides from the parameter's type.
+func (e *extractor) memberOf(a *ir.IRNode) *xfile.MemberRead {
+	if e.lang != core.LangJava || e.cur == nil || !e.cur.handler {
+		return nil
+	}
+	if a.Kind == ir.NodeKindIdentifier {
+		if pi, ok := e.cur.params[a.Text]; ok && !rebound(e.cur.node, a.Text) {
+			return &xfile.MemberRead{Param: pi}
+		}
+		return nil
+	}
+	recv, key := memberReadOf(a)
+	if recv == "" {
+		return nil
+	}
+	if pi, ok := e.cur.params[recv]; ok && e.cur.dto[pi] {
+		return &xfile.MemberRead{Param: pi, Name: key}
+	}
+	return nil
+}
+
 func (e *extractor) matchSanitizer(callee string) *Sanitizer {
 	for i := range e.cat {
 		s := &e.cat[i]
@@ -1283,7 +1332,9 @@ func (e *extractor) callDep(call *ir.IRNode) xfile.Dep {
 		}
 	}
 	for _, a := range pos {
-		cs.Args = append(cs.Args, e.dep(a, true))
+		d := e.dep(a, true)
+		d.Member = e.memberOf(a)
+		cs.Args = append(cs.Args, d)
 	}
 	for _, a := range kw {
 		nm := str(a, "kwarg_name")

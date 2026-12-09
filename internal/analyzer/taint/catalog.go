@@ -169,6 +169,11 @@ func init() {
 	addJS("js.path.basename", `path\.basename`, Set(KindPath), false)
 	addJS("js.shell.quote", `quote|shellQuote|shell-quote\.quote`, Set(KindShell), false)
 	addJS("js.shell.escape", `shellEscape|shellescape`, Set(KindShell), false)
+	// WP7b: an inline zod schema that can only produce a number, a boolean or
+	// one of a list of constants (schemas bound to a name are judged per file,
+	// see schemaEntries). Anything else, a plain z.string() included, is not a
+	// sanitiser.
+	addJS("js.zod.inline", `z\s*\.\s*(?:number|boolean)\(\s*\)(?:\s*\.\s*(?:int|min|max|gt|gte|lt|lte|positive|negative|nonnegative|nonpositive|multipleOf|finite|safe)\([^()]*\))*\s*\.\s*(?:parse|parseAsync)|z\s*\.\s*(?:enum|nativeEnum)\([^()]*\)\s*\.\s*(?:parse|parseAsync)`, AllKinds, true)
 	addJS("js.sql.escape", `(?:mysql|pool|connection|conn|db|SqlString)\.escape`, Set(KindSQL), false)
 
 	// Java

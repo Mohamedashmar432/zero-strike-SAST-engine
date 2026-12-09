@@ -6,6 +6,10 @@ language: html
 category: xss
 severity: high
 confidence: medium
+# Phase 3 note: demoting this rule to the hardening tier was tried and reverted. A blind judge
+# marked 6 of the 9 demoted findings as real reflected/stored XSS (4 pygoat, 2 vulpy) and 3 as
+# server constants, so hiding it cost more true positives than false positives removed. A
+# view-to-template proof is the real fix.
 cwe:
   - CWE-79
 owasp:

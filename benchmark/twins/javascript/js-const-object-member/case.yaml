@@ -1,0 +1,4 @@
+id: js-const-object-member
+rules: [ZS-JS-051]
+cwes: [CWE-601]
+mechanism: constfold

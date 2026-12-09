@@ -29,7 +29,9 @@ tags: [nosql-injection, injection, mongodb]
 match:
   kind: call
   filters:
-    - callee_pattern: "(?i)(collection|model)(\\(\\))?\\.(update|updateOne|updateMany|replaceOne|deleteOne|deleteMany|remove|findOneAndUpdate|findOneAndDelete|findOneAndReplace)$"
+    # Also name-only collection receivers (usersCol, ordersColl, col, coll); the real-source
+    # requirement below applies to every receiver.
+    - callee_pattern: "(?i:collection|model)(\\(\\))?\\.(update|updateOne|updateMany|replaceOne|deleteOne|deleteMany|remove|findOneAndUpdate|findOneAndDelete|findOneAndReplace)$|(^|\\.)(([A-Za-z_$][\\w$]*)?[a-z0-9_$](Col|Coll)|col|coll)(\\(\\))?\\.(update|updateOne|updateMany|replaceOne|deleteOne|deleteMany|remove|findOneAndUpdate|findOneAndDelete|findOneAndReplace)$"
     # Sequelize/TypeORM-style query objects ({ where: ... }) are parameterized, not Mongo filters.
     - not:
         kind: call

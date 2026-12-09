@@ -1,0 +1,4 @@
+id: py-tool-role-bruteforce
+rules: [ZS-PY-022]
+cwes: [CWE-532]
+mechanism: rule

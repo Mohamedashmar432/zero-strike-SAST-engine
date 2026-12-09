@@ -30,6 +30,8 @@ references:
   - https://cwe.mitre.org/data/definitions/532.html
   - https://docs.python.org/3/library/sqlite3.html#sqlite3.Connection.set_trace_callback
 tags: [logging, sqlite, sensitive-data]
+# CWE-532 log hygiene: needs log access to exploit, so it ships in the hardening tier.
+tier: hardening
 # Identical set_trace_callback(print) calls repeated per function in one file
 # are one decision, reported once with an occurrence count.
 aggregate_identical_calls: true

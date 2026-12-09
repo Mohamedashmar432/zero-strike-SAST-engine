@@ -10,7 +10,9 @@ import "github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/core"
 // deserializing stale/incompatible IR.
 // Version 4 (Phase 2): cross-file IR attributes (import_bindings, all_names,
 // param_defaults, exports, implements, field_types, param_modifiers).
-const SchemaVersion = 4
+// Version 5 (Phase 3, WP7a): Java annotation arguments and field facts
+// (param_attr_args, field_attrs, field_getters).
+const SchemaVersion = 5
 
 // SerialNode is the flat, JSON-serializable form of one IRNode, used by the
 // AST cache to persist parsed IR across scan runs. Unlike IRNode, it has no
@@ -177,6 +179,12 @@ func restoreAttrs(attrs map[string]any) map[string]any {
 		}
 	}
 	// end Phase 2 cross-file attributes
+	// Phase 3 (WP7a) Java annotation arguments and field facts.
+	for _, k := range []string{"param_attr_args", "field_attrs", "field_getters"} {
+		if v, ok := out[k]; ok {
+			out[k] = coerceStringSlice(v)
+		}
+	}
 	if v, ok := out["import_aliases"]; ok {
 		out["import_aliases"] = coerceStringMap(v)
 	}

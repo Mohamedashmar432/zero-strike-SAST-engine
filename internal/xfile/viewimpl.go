@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/core"
+	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/fwdetect"
 )
 
 type calleeInfo struct {
@@ -22,6 +23,16 @@ type fileView struct {
 	bases   map[string][]string
 	frames  []string
 	digest  string
+	types   map[string]TypeInfo // shared by every view; never written after Solve
+}
+
+func (v *fileView) TypeInfo(simpleName string) (TypeInfo, bool) {
+	t, ok := v.types[simpleName]
+	if !ok {
+		return TypeInfo{}, false
+	}
+	t.Clean = append([]string(nil), t.Clean...)
+	return t, true
 }
 
 func (v *fileView) ParamSeeds(fnKey string) ([]Fact, bool) {
@@ -93,6 +104,41 @@ func (s *solver) calleeFor(fi, ci int) (calleeInfo, bool) {
 	return calleeInfo{sum: acc.result(), shift: s.r.ArgShift[CallRef{File: fi, Call: ci}]}, true
 }
 
+// inheritEvidence fills v.bases and v.frames for file fi: for every class with
+// project ancestors, the external base names of its chain (so a class deriving
+// a project base that derives View is seen as a View), and the high-confidence
+// frameworks of the ancestors' files whose profiles key on those names.
+func (s *solver) inheritEvidence(fi int, v *fileView) {
+	file := s.x.Files[fi]
+	frames := map[string]bool{}
+	for ci := range file.Classes {
+		ref := ClassRef{File: fi, Class: ci}
+		anc := s.r.Ancestors[ref]
+		ext := s.r.ExternalBases[ref]
+		if len(anc) == 0 || len(ext) == 0 {
+			continue
+		}
+		v.bases[file.Classes[ci].Key] = append([]string(nil), ext...)
+		for _, a := range anc {
+			if a.File < 0 || a.File >= len(s.x.Files) {
+				continue
+			}
+			for _, name := range s.x.Files[a.File].HighFrameworks {
+				if frames[name] {
+					continue
+				}
+				if p := fwdetect.ProfileFor(name); p != nil && p.ClassBaseMatches(ext) {
+					frames[name] = true
+				}
+			}
+		}
+	}
+	for n := range frames {
+		v.frames = append(v.frames, n)
+	}
+	sort.Strings(v.frames)
+}
+
 func (s *solver) buildViews() map[string]FileView {
 	views := make(map[string]FileView, len(s.x.Files))
 	for fi, file := range s.x.Files {
@@ -100,7 +146,9 @@ func (s *solver) buildViews() map[string]FileView {
 			seeds:   map[string][]Fact{},
 			callees: map[string]calleeInfo{},
 			bases:   map[string][]string{},
+			types:   s.types,
 		}
+		s.inheritEvidence(fi, v)
 		type seedRow struct {
 			Key   string
 			Seeds []Fact
@@ -132,7 +180,8 @@ func (s *solver) buildViews() map[string]FileView {
 			Callees []calleeRow
 			Bases   map[string][]string
 			Frames  []string
-		}{seedRows, calleeRows, v.bases, v.frames})
+			Types   map[string]TypeInfo `json:",omitempty"`
+		}{seedRows, calleeRows, v.bases, v.frames, v.types})
 		if err == nil {
 			sum := sha256.Sum256(b)
 			v.digest = hex.EncodeToString(sum[:])

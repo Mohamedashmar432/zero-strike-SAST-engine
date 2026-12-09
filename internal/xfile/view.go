@@ -85,6 +85,14 @@ type FileView interface {
 	DepsDigest() string
 }
 
+// TypeView is the optional part of a FileView that answers type questions
+// (the Solve views implement it; a hand-built view need not). TypeInfo returns
+// what the project knows about a Java type by simple name (enum,
+// content-constrained members); ok=false for an unknown or ambiguous name.
+type TypeView interface {
+	TypeInfo(simpleName string) (TypeInfo, bool)
+}
+
 // NodeKey formats a node location the way Func.Key and CallSite.Key do.
 func NodeKey(l core.Location) string {
 	return fmt.Sprintf("%d:%d-%d:%d", l.StartLine, l.StartCol, l.EndLine, l.EndCol)

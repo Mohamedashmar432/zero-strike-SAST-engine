@@ -3,5 +3,5 @@ rules: [ZS-JAVA-001]
 cwes: [CWE-89]
 mechanism: xfile
 known_gap:
-  reason: "cross-file resolver not built"
+  reason: "cross-file on: safe/ still flagged at com/example/dao/JdbcUserRepo.java:12 (ZS-JAVA-001); the single-implementation interface call is not narrowed to the safe implementation"
   ticket: WP8

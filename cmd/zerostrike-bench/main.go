@@ -36,6 +36,7 @@ func main() {
 		jsonOut      string
 		mdOut        string
 		enableGraphs bool
+		crossFile    string
 	)
 	flag.StringVar(&corpusRoot, "corpus", "benchmark/corpus", "path to the benchmark corpus root")
 	flag.Float64Var(&minRecall, "min-recall", 0.90, "minimum overall recall required to pass")
@@ -43,6 +44,7 @@ func main() {
 	flag.StringVar(&jsonOut, "json-out", "", "write the JSON report to this path (\"\" = skip)")
 	flag.StringVar(&mdOut, "md-out", "", "write the Markdown report to this path (\"\" = skip)")
 	flag.BoolVar(&enableGraphs, "enable-graphs", false, "enable CFG/DFG-based path-sensitive taint reporting (Python only)")
+	flag.StringVar(&crossFile, "cross-file", "on", "cross-file analysis: on | off")
 	flag.Parse()
 
 	// Refuse to score at all when no parser registered. Every SAST expectation
@@ -63,7 +65,7 @@ func main() {
 		os.Exit(2)
 	}
 
-	summary, err := benchmark.ScoreCorpus(context.Background(), dirs, enableGraphs)
+	summary, err := benchmark.ScoreCorpus(context.Background(), dirs, enableGraphs, crossFile)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "zerostrike-bench:", err)
 		os.Exit(2)

@@ -48,7 +48,7 @@ type Marker struct {
 }
 
 // ScanOptions selects how a directory is scanned. CrossFile is "on" or "off"
-// ("" means off); Precision is "" or "legacy".
+// (the harness itself treats "" as off; the pipeline default is on); Precision is "" or "legacy".
 type ScanOptions struct {
 	Disabled  []string
 	Precision string

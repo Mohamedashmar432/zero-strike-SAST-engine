@@ -1,0 +1,4 @@
+id: java-sql-quote-doubling
+rules: [ZS-JAVA-058]
+cwes: [CWE-89]
+mechanism: sanitizer:sql-quote-escape

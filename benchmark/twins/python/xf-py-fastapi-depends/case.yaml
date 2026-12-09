@@ -3,5 +3,5 @@ rules: [ZS-PY-004]
 cwes: [CWE-89]
 mechanism: xfile
 known_gap:
-  reason: "cross-file resolver not built"
+  reason: "cross-file on: marker missed at app/dao.py:8 (CWE-89); the Depends()-injected parameter is not resolved to UserDao so the cross-file flow is not built"
   ticket: WP6

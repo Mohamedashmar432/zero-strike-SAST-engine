@@ -1,0 +1,4 @@
+id: xf-js-closure-receiver-dao
+rules: [ZS-JS-192]
+cwes: [CWE-89]
+mechanism: xfile

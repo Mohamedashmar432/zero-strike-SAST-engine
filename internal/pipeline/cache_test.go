@@ -185,3 +185,22 @@ func TestPipelineNew_CacheOpenFailure_DegradesGracefully(t *testing.T) {
 		t.Errorf("expected no cache dir to be created when cache.Open fails, stat succeeded")
 	}
 }
+
+// TestRuleSetHashCrossFileModes proves the cross-file mode is part of the
+// cache identity: "" (default) and "on" share a key, "off" has its own.
+func TestRuleSetHashCrossFileModes(t *testing.T) {
+	hashFor := func(mode string) string {
+		root := t.TempDir()
+		if _, err := pipeline.New(pipeline.ScanConfig{RootPath: root, CrossFile: mode}); err != nil {
+			t.Fatalf("pipeline.New(%q): %v", mode, err)
+		}
+		return readMeta(t, filepath.Join(root, ".zerostrike", "cache", "meta.json")).RuleSetHash
+	}
+	def, on, off := hashFor(""), hashFor("on"), hashFor("off")
+	if def != on {
+		t.Errorf("default and on hashes differ: %s vs %s", def, on)
+	}
+	if off == on {
+		t.Errorf("off and on hashes must differ, both %s", on)
+	}
+}

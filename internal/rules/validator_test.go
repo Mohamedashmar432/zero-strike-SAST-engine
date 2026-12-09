@@ -116,3 +116,24 @@ func TestValidator_FrameworksList(t *testing.T) {
 	r.Frameworks = []string{"fastify", "rails"}
 	assertError(t, r, "unknown framework")
 }
+
+func TestValidator_UnprovenTier(t *testing.T) {
+	tainted := func(tier core.Tier, realSource bool) *rules.Rule {
+		r := validRule()
+		r.UnprovenTier = tier
+		r.Match.Filters = []rules.Filter{{TaintedArgument: true, RequireRealSource: realSource}}
+		return r
+	}
+	if errs := rules.NewValidator().Validate(tainted(core.TierHardening, false)); len(errs) != 0 {
+		t.Errorf("hardening on tainted rule rejected: %v", errs)
+	}
+	if errs := rules.NewValidator().Validate(tainted(core.TierQuality, false)); len(errs) != 0 {
+		t.Errorf("quality on tainted rule rejected: %v", errs)
+	}
+	assertError(t, tainted(core.TierSecurity, false), "unproven_tier")
+	assertError(t, tainted("bogus", false), "unproven_tier")
+	assertError(t, tainted(core.TierHardening, true), "require_real_source")
+	noTaint := validRule()
+	noTaint.UnprovenTier = core.TierQuality
+	assertError(t, noTaint, "taint filter")
+}

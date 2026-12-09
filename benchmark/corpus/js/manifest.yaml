@@ -508,3 +508,16 @@ cases:
   - file: cases/vuln_sqli_db_query_real_source.js
     language: javascript
     expect: [{rule_id: ZS-JS-192, min_count: 1}]
+  - file: cases/vuln_proto_merge.js
+    language: javascript
+    expect: [{rule_id: ZS-JS-193, min_count: 1, cwe: CWE-1321}]
+  - file: cases/clean_proto_merge_guarded.js
+  - file: cases/vuln_nosqli_findone_named_col.js
+    language: javascript
+    expect: [{rule_id: ZS-JS-060, min_count: 1}]
+  - file: cases/vuln_nosqli_deleteone_named_col.js
+    language: javascript
+    expect: [{rule_id: ZS-JS-128, min_count: 1}]
+  - file: cases/clean_nosqli_findone_named_col_param.js
+    language: javascript
+    expect: []

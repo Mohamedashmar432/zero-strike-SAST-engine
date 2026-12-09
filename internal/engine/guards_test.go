@@ -234,3 +234,59 @@ func TestGuards_Java(t *testing.T) {
 		}
 	}
 }
+
+// Phase 3 WP8: literal-only regex guards (Java) and fixed-origin URLs.
+
+func TestGuards_JavaLiteralMatches(t *testing.T) {
+	idx := loadJavaRules(t)
+	head := "import java.net.URL;\nimport java.util.regex.Pattern;\nimport org.springframework.web.bind.annotation.RequestParam;\n\npublic class F {\n  public String go(@RequestParam String url, @RequestParam String other) throws Exception {\n"
+	cases := []guardCase{
+		{"literal matches", "    if (url.matches(\"http://ifconfig\\.pro\")) {\n      return new URL(url).openStream().toString();\n    }\n    return \"\";\n  }\n}\n", false},
+		{"pattern.matches literal", "    if (Pattern.matches(\"http://ifconfig\\.pro\", url)) {\n      return new URL(url).openStream().toString();\n    }\n    return \"\";\n  }\n}\n", false},
+		{"early exit literal", "    if (!url.matches(\"http://ifconfig\\.pro\")) {\n      return \"\";\n    }\n    return new URL(url).openStream().toString();\n  }\n}\n", false},
+		{"wildcard regex", "    if (url.matches(\"http://.*\")) {\n      return new URL(url).openStream().toString();\n    }\n    return \"\";\n  }\n}\n", true},
+		{"alternation", "    if (url.matches(\"http://a|http://b\")) {\n      return new URL(url).openStream().toString();\n    }\n    return \"\";\n  }\n}\n", true},
+		{"unescaped dot", "    if (url.matches(\"http://ifconfig.pro\")) {\n      return new URL(url).openStream().toString();\n    }\n    return \"\";\n  }\n}\n", true},
+		{"class escape", "    if (url.matches(\"http://x\\d\")) {\n      return new URL(url).openStream().toString();\n    }\n    return \"\";\n  }\n}\n", true},
+		{"other variable", "    if (other.matches(\"http://ifconfig\\.pro\")) {\n      return new URL(url).openStream().toString();\n    }\n    return \"\";\n  }\n}\n", true},
+	}
+	for _, c := range cases {
+		src := head + c.src
+		f, _, err := javaparser.NewIRBuilder().Build("F.java", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := hasRule(matchGuarded(t, idx, f, src, modeDefault), "ZS-JAVA-019"); got != c.want {
+			t.Errorf("%s: fired=%v want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestGuards_JSFixedOriginURL(t *testing.T) {
+	idx := loadJSRules(t)
+	head := "const express = require('express');\nconst app = express();\napp.get('/p', async (req, res) => {\n  const t = req.query.t;\n"
+	cases := []guardCase{
+		{"origin concat", "  await fetch(location.origin + \"/api?t=\" + t);\n});\n", false},
+		{"window origin concat", "  await fetch(window.location.origin + '/api?t=' + t);\n});\n", false},
+		{"template origin", "  await fetch(`${location.origin}/api?t=${t}`);\n});\n", false},
+		{"literal host concat", "  await fetch('https://api.example.com/v1?t=' + t);\n});\n", false},
+		{"via local", "  const u = location.origin + '/api?t=' + t;\n  await fetch(u);\n});\n", false},
+		{"origin then tainted (no slash)", "  await fetch(location.origin + t);\n});\n", true},
+		{"tainted first", "  await fetch(t + location.origin + '/x');\n});\n", true},
+		{"literal host without path slash", "  await fetch('https://api.example.com' + t);\n});\n", true},
+		{"origin protocol-relative", "  await fetch(location.origin + '//' + t);\n});\n", true},
+		{"ternary", "  await fetch(t ? location.origin + '/x' : t);\n});\n", true},
+		{"host rewritten", "  const u = location.origin + '/x?' + t;\n  u.host = t;\n  await fetch(u);\n});\n", true},
+		{"plain tainted", "  await fetch(req.query.u);\n});\n", true},
+	}
+	for _, c := range cases {
+		src := head + c.src
+		f, _, err := jsparser.NewIRBuilder().Build("t.js", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := hasRule(matchGuarded(t, idx, f, src, modeDefault), "ZS-JS-037"); got != c.want {
+			t.Errorf("%s: fired=%v want %v", c.name, got, c.want)
+		}
+	}
+}

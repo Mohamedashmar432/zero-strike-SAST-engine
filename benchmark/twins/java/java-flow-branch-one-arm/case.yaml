@@ -1,0 +1,5 @@
+id: java-flow-branch-one-arm
+rules: [ZS-JAVA-001]
+cwes: [CWE-89]
+mechanism: flow
+requires_mechanism: false

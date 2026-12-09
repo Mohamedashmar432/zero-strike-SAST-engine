@@ -1,0 +1,4 @@
+id: xf-py-ssrf-helper
+rules: [ZS-PY-025]
+cwes: [CWE-918]
+mechanism: xfile

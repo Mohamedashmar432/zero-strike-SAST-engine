@@ -1,0 +1,5 @@
+id: java-flow-kill-reassign
+rules: [ZS-JAVA-056]
+cwes: [CWE-78]
+mechanism: flow
+requires_mechanism: false

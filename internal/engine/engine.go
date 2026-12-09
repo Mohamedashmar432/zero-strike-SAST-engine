@@ -172,6 +172,10 @@ func (e *defaultEngine) Match(_ context.Context, mc *MatchContext) ([]MatchResul
 	fc := newFileCtx(mc.File.IR, taintedVars, mc.File.WeakTaintVars, mc.File.PathSafeVars, mc.File.ParamsOnlyVars)
 	fc.sqlSafe = mc.File.SQLSafeVars
 	fc.residual = mc.File.ResidualTaint
+	fc.cleanMembers = mc.File.CleanMembers
+	if !e.opts.Legacy {
+		fc.flow = mc.File.Flow
+	}
 	fc.opts = e.opts
 	fc.src = mc.Source
 	fc.constTables = mc.File.ConstTables
@@ -496,10 +500,25 @@ func evalFilter(f rules.Filter, n *ir.IRNode, fc *fileCtx) bool {
 		kind, kinded := taint.ParseSinkKind(f.SinkKind)
 		kinded = kinded && kind != taint.KindNone
 		isTainted := func(a *ir.IRNode) bool {
+			if p, _ := a.Attrs["prop"].(bool); p && a.Kind == ir.NodeKindIdentifier {
+				// The key in {userId: v} or the property in x.userId is not a
+				// reference to a variable named userId.
+				return false
+			}
 			if !fc.opts.Legacy && fc.underCatalogSanitizer(a, n, f, kind, kinded) {
 				return false
 			}
+			// WP6: inside a conditional of constants (or a constant member chain,
+			// or a concatenation of constants) a name is only the condition.
+			if fc.underConstExpr(a, n, kind, kinded) {
+				return false
+			}
 			if !fc.opts.Legacy && fc.guardsClean(a, n, kind, kinded) {
+				return false
+			}
+			// WP7b: form.getUsername() / form.username on a validated DTO
+			// parameter whose constraint proved that member clean.
+			if taint.CleanMemberRead(a, fc.cleanMembers) {
 				return false
 			}
 			if f.HonorPathSanitizers && ((a.Kind == ir.NodeKindIdentifier && fc.pathSafe[a.Text]) || underPathSanitizer(a, n, fc.lang)) {
@@ -524,7 +543,21 @@ func evalFilter(f rules.Filter, n *ir.IRNode, fc *fileCtx) bool {
 					return !f.RequireRealSource || !r.Weak
 				}
 			}
+			if a.Kind == ir.NodeKindIdentifier && !taintedVars[a.Text] {
+				// WP5: the name map lost this name's taint to a later (or foreign)
+				// clean write, but a matched-source definition provably reaches
+				// this use first.
+				if ff, ok := fc.flow.At(a, a.Text); ok && ff.State == taint.FlowTainted {
+					return true
+				}
+			}
 			if a.Kind == ir.NodeKindIdentifier && taintedVars[a.Text] {
+				// WP5: the name map is one verdict per name per file; where the
+				// order of definitions inside this function proves the value at
+				// this use is clean or sanitized for this sink, believe that.
+				if ff, ok := fc.flow.At(a, a.Text); ok && ff.Covers(kind, kinded, f.HonorPathSanitizers, f.HonorSQLSanitizers) {
+					return false
+				}
 				// require_real_source rejects taint that exists only because
 				// every function parameter is seeded untrusted. See
 				// taint.Result.Weak: without this, any helper that takes an

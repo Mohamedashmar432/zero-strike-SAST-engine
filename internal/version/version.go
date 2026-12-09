@@ -65,7 +65,8 @@ var Version = "dev"
 //	14 - Phase 2: opt-in two-pass cross-file scan (summaries, resolvers,
 //	    incoming-parameter seeding), proof-gated sink rules ZS-PY-186, ZS-JS-191,
 //	    ZS-JS-192, ZS-TS-192, ZS-JAVA-056..060, taint check on ZS-PY-005
-const MatchSemanticsRevision = 14
+//	15 - Phase 3: cross-file analysis on by default
+const MatchSemanticsRevision = 15
 
 // CacheKey returns the identity the finding and IR caches must key on, pairing
 // the release version with the matching-semantics revision so that either one

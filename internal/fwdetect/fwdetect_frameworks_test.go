@@ -33,6 +33,8 @@ func TestFileEvidenceWebFrameworks(t *testing.T) {
 		{"django drf", core.LangPython, "from rest_framework.decorators import api_view\n", "django", "rest_framework"},
 		{"flask import", core.LangPython, "from flask import Flask, request\n", "flask", "imports flask"},
 		{"flask plain import", core.LangPython, "import flask\n", "flask", "imports flask"},
+		{"aiohttp web import", core.LangPython, "from aiohttp import web\n", "aiohttp", "imports aiohttp web"},
+		{"aiohttp router", core.LangPython, "app.router.add_post('/x', h)\n", "aiohttp", "app or router"},
 		{"fastapi import", core.LangPython, "from fastapi import FastAPI\n", "fastapi", "imports fastapi"},
 		{"fastapi submodule", core.LangPython, "from fastapi.responses import JSONResponse\n", "fastapi", "imports fastapi"},
 		{"nestjs import", core.LangTypeScript, "import { Controller } from '@nestjs/common';", "nestjs", "@nestjs"},
@@ -74,6 +76,10 @@ func TestNoEvidenceNoDetectionWebFrameworks(t *testing.T) {
 	// django import, so a models helper keeps default seeding.
 	if got := d.Detect("models.py", core.LangPython, []byte("from django.db import models\n")); len(got) != 0 {
 		t.Errorf("django.db import detected: %+v", got)
+	}
+	// aiohttp client use is not a web server.
+	if got := d.Detect("c.py", core.LangPython, []byte("import aiohttp\nasync with aiohttp.ClientSession() as s: pass\n")); len(got) != 0 {
+		t.Errorf("aiohttp client import detected: %+v", got)
 	}
 	// Evidence for one language does not leak into another.
 	if got := d.Detect("f.java", core.LangJava, []byte("from flask import Flask")); len(got) != 0 {
@@ -161,6 +167,7 @@ func TestWebFrameworkSourcePatterns(t *testing.T) {
 	yes := map[string][]string{
 		"spring":  {`request.getParameter("q")`, `req.getHeader("X")`, `r.getCookies()`, `request.getQueryString()`},
 		"django":  {`request.GET.get('q')`, `request.POST['a']`, `request.body`, `request.COOKIES['c']`, `request.META['X']`, `request.FILES['f']`},
+		"aiohttp": {`await request.post()`, `await request.json()`, `request.match_info['id']`, `request.query['q']`, `request.rel_url.query`},
 		"flask":   {`request.args.get('q')`, `request.form['a']`, `request.get_json()`, `request.cookies.get('c')`, `request.files['f']`, `request.values['v']`, `request.path`},
 		"fastapi": {`request.query_params['q']`, `await request.json()`, `request.headers['h']`},
 		"nestjs":  {`req.query.id`, `request.body`, `req.params.id`},

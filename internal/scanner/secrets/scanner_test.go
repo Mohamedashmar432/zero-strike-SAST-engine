@@ -38,7 +38,7 @@ func TestSecretsScanner_GitHubToken(t *testing.T) {
 }
 
 func TestSecretsScanner_PrivateKeyPEM(t *testing.T) {
-	fs := scanContent("key.pem", []byte("-----BEGIN RSA PRIVATE KEY-----\nMIIEo..."))
+	fs := scanContent("key.pem", []byte("-----BEGIN RSA PRIVATE KEY-----\n"+strings.Repeat("FAKE", 16)))
 	if len(fs) == 0 {
 		t.Fatal("expected finding for PEM private key, got none")
 	}
@@ -336,5 +336,70 @@ func TestSecretsScanner_MongoAndPostgresURIRetiredDoNotFire(t *testing.T) {
 				t.Errorf("retired %s fired on %s", f.RuleID, line)
 			}
 		}
+	}
+}
+
+func fakeBody() string { return strings.Repeat("FAKE", 16) }
+
+func TestPEM_HeaderOnlyNotReported(t *testing.T) {
+	for name, src := range map[string]string{
+		"concat":  `String h = "-----BEGIN PRIVATE KEY-----\n" + body;`,
+		"prose":   "// the file starts with -----BEGIN RSA PRIVATE KEY-----\nint x = 1;\n",
+		"regex":   `Pattern.compile("-----BEGIN (RSA )?PRIVATE KEY-----");`,
+		"short":   "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n",
+		"farBody": "-----BEGIN PRIVATE KEY-----\na\nb\nc\n" + fakeBody() + fakeBody() + "\n",
+	} {
+		for _, f := range scanContent("k.txt", []byte(src)) {
+			if f.RuleID == "ZS-SEC-005" {
+				t.Errorf("%s: header-only PEM reported", name)
+			}
+		}
+	}
+}
+
+func TestPEM_WithBodyReported(t *testing.T) {
+	for name, src := range map[string]string{
+		"block":   "-----BEGIN PRIVATE KEY-----\n" + fakeBody() + "\n-----END PRIVATE KEY-----\n",
+		"escaped": `k = "-----BEGIN RSA PRIVATE KEY-----\n` + fakeBody() + `\n-----END RSA PRIVATE KEY-----"`,
+		"crlf":    "-----BEGIN EC PRIVATE KEY-----\r\n" + fakeBody() + "\r\n",
+	} {
+		found := false
+		for _, f := range scanContent("k.txt", []byte(src)) {
+			found = found || f.RuleID == "ZS-SEC-005"
+		}
+		if !found {
+			t.Errorf("%s: PEM with body not reported", name)
+		}
+	}
+}
+
+func TestPublishedExample_QualityTier(t *testing.T) {
+	for _, k := range publishedExampleKeys {
+		line := `k = "` + k + `"`
+		for _, f := range scanContent("a.py", []byte(line)) {
+			if f.RuleID == "ZS-SEC-001" || f.RuleID == "ZS-SEC-002" || f.RuleID == "ZS-SEC-007" || f.RuleID == "ZS-SEC-008" {
+				if f.Tier != core.TierQuality || f.Metadata["secret_kind"] != "published-example" {
+					t.Errorf("%s: tier=%q meta=%v, want quality/published-example", k, f.Tier, f.Metadata)
+				}
+			}
+		}
+	}
+	fs := scanContent("a.py", []byte(`k = "AKIAIOSFODNN7EXAMPLE"`))
+	if len(fs) != 1 || fs[0].Tier != core.TierQuality {
+		t.Fatalf("AWS doc key must be reported once, quality tier: %+v", fs)
+	}
+	// A non-documentation key keeps the default tier and no secret_kind.
+	fs = scanContent("a.py", []byte(`k = "AKIAQ7XM4ZP2LK9TRW3B"`))
+	if len(fs) != 1 || !fs[0].Tier.IsDefault() || fs[0].Metadata["secret_kind"] != "" {
+		t.Fatalf("real-shaped key must stay default tier: %+v", fs)
+	}
+}
+
+func TestDotenv_EnvSuffixNotReported(t *testing.T) {
+	if fs := scanContent(".env", []byte("API_KEY_ENV=production_value_here\n")); len(fs) != 0 {
+		t.Errorf("_ENV-suffixed key reported: %+v", fs)
+	}
+	if fs := scanContent(".env", []byte("API_KEY=production_value_here\n")); len(fs) != 1 {
+		t.Errorf("plain API_KEY must still be reported, got %d", len(fs))
 	}
 }

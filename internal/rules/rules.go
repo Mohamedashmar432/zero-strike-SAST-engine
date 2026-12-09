@@ -209,6 +209,12 @@ type Filter struct {
 	// from constants, followed through local variables whose every
 	// assignment is itself constant.
 	ArgumentNotConstant *int
+	// ArgumentNotConstantSanitizer extends ArgumentNotConstant: a regex over
+	// callee text; a call it matches inside the argument (or inside a local
+	// the argument is built from) counts as a constant fragment, so a path
+	// assembled around a project sanitiser such as _sanitize_username() is not
+	// reported. Python only; ignored under --precision=legacy.
+	ArgumentNotConstantSanitizer string
 	// ArgumentHostFixed suppresses the match when the argument at this index
 	// is a URL whose scheme and host cannot be influenced: a literal that
 	// opens with scheme://host/, a same-origin path starting with a single
@@ -277,6 +283,13 @@ type Filter struct {
 	// reference, and neither are err.code / err.status style fields or a
 	// comparison such as `err instanceof X`.
 	ArgumentReferencesErrorBinding bool
+
+	// RecursiveMergeUnguarded (assignment nodes, JS/TS) holds for the copy
+	// statement of a hand-rolled recursive merge: `target[k] = source[k]`
+	// inside a loop over source's keys, in a function that calls itself, with
+	// no literal __proto__ / "constructor" / "prototype" key check anywhere in
+	// that function. See engine/protopollute.go.
+	RecursiveMergeUnguarded bool
 
 	// HasEmptyExceptHandler requires a try_statement node to contain at least one
 	// except clause whose body is just "pass" (see ir.ExceptHandler.IsEmptyBody).
@@ -406,6 +419,10 @@ type Rule struct {
 	// default scan output and counted in the report instead; --include-hardening
 	// brings them back. See core.Tier.
 	Tier core.Tier
+	// UnprovenTier, when set (hardening or quality), is the tier a finding of
+	// this rule takes when the rule is taint-gated but the finding's evidence
+	// is only "matched" (proof label "unproven"). Empty means no override.
+	UnprovenTier core.Tier
 	// OncePerFile reports only the first match of this rule in each file. Set
 	// it on rules that describe a file- or app-wide policy rather than a
 	// per-call defect (an app-wide cors() default registered on several

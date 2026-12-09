@@ -1,0 +1,5 @@
+id: secrets-pem-header-only
+rules: [ZS-SEC-005]
+cwes: [CWE-321]
+mechanism: rule
+requires_mechanism: false

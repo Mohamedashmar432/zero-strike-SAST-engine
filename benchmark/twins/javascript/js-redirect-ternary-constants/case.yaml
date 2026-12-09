@@ -1,0 +1,4 @@
+id: js-redirect-ternary-constants
+rules: [ZS-JS-015]
+cwes: [CWE-601]
+mechanism: constfold

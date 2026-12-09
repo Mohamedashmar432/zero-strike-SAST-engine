@@ -35,6 +35,7 @@ type ruleYAML struct {
 	Rationale     string    `yaml:"rationale"`
 	Lifecycle     string    `yaml:"lifecycle"`
 	Tier          string    `yaml:"tier"`
+	UnprovenTier  string    `yaml:"unproven_tier"`
 	OncePerFile   bool      `yaml:"once_per_file"`
 	// AggregateIdenticalCalls: see rules.Rule.
 	AggregateIdenticalCalls bool `yaml:"aggregate_identical_calls"`
@@ -112,6 +113,7 @@ type filterYAML struct {
 	DecoratorStackMatches          string                `yaml:"decorator_stack_matches"`
 	EnclosingFunctionMatches       string                `yaml:"enclosing_function_matches"`
 	ArgumentNotConstant            *int                  `yaml:"argument_not_constant"`
+	ArgumentNotConstantSanitizer   string                `yaml:"argument_not_constant_sanitizer"`
 	WrittenFileMatches             string                `yaml:"written_file_matches"`
 	HasEmptyExceptHandler          bool                  `yaml:"has_empty_except_handler"`
 	LiteralArgument                *litArgYAML           `yaml:"literal_argument"`
@@ -125,6 +127,7 @@ type filterYAML struct {
 	ArgumentLiteralIndex           *int                  `yaml:"argument_literal_index"`
 	AnyOf                          []filterYAML          `yaml:"any_of"`
 	CalleePattern                  string                `yaml:"callee_pattern"`
+	RecursiveMergeUnguarded        bool                  `yaml:"recursive_merge_unguarded"`
 	CalleeCanonical                string                `yaml:"callee_canonical"`
 	CalleeResolved                 bool                  `yaml:"callee_resolved"`
 	ArgumentMatchesAt              *argTextYAML          `yaml:"argument_matches_at"`
@@ -249,6 +252,7 @@ func (l *defaultLoader) parseYAML(source string, data []byte) ([]*Rule, error) {
 		Rationale:     ry.Rationale,
 		Lifecycle:     ry.Lifecycle,
 		Tier:          core.Tier(ry.Tier),
+		UnprovenTier:  core.Tier(ry.UnprovenTier),
 		OncePerFile:   ry.OncePerFile,
 		AggregateIdenticalCalls: ry.AggregateIdenticalCalls,
 		ReportAtDeclaration:     ry.ReportAtDeclaration,
@@ -342,6 +346,7 @@ func convertFilters(fyamls []filterYAML) []Filter {
 			DecoratorStackMatches:          f.DecoratorStackMatches,
 			EnclosingFunctionMatches:       f.EnclosingFunctionMatches,
 			ArgumentNotConstant:            f.ArgumentNotConstant,
+			ArgumentNotConstantSanitizer:   f.ArgumentNotConstantSanitizer,
 			WrittenFileMatches:             f.WrittenFileMatches,
 			LHSFlowsToCall:                 f.LHSFlowsToCall,
 			TryBodyCallsOnly:               f.TryBodyCallsOnly,
@@ -351,6 +356,7 @@ func convertFilters(fyamls []filterYAML) []Filter {
 			DecoratedDefinitionMentions:    f.DecoratedDefinitionMentions,
 			ArgumentLiteralIndex:           f.ArgumentLiteralIndex,
 			CalleePattern:                  f.CalleePattern,
+			RecursiveMergeUnguarded:        f.RecursiveMergeUnguarded,
 			CalleeCanonical:                f.CalleeCanonical,
 			CalleeResolved:                 f.CalleeResolved,
 			DynamicStringArgumentIndex:     f.DynamicStringArgumentIndex,
@@ -444,4 +450,27 @@ func applySinkKind(m *MatchPattern, kind string) {
 			applySinkKind(f.Not, kind)
 		}
 	}
+}
+
+// HasTaintFilter reports whether the rule gates its match on taint
+// (tainted_argument, tainted_rhs or kwarg), including inside any_of entries.
+// A filter under not does not count: it proves absence, not flow.
+func (r *Rule) HasTaintFilter() bool { return filtersHaveTaint(r.Match.Filters) }
+
+func filtersHaveTaint(fs []Filter) bool {
+	for _, f := range fs {
+		if f.TaintedArgument || f.TaintedRHS || f.Kwarg != nil || filtersHaveTaint(f.AnyOf) {
+			return true
+		}
+	}
+	return false
+}
+
+func filtersRequireRealSource(fs []Filter) bool {
+	for _, f := range fs {
+		if f.RequireRealSource || filtersRequireRealSource(f.AnyOf) {
+			return true
+		}
+	}
+	return false
 }

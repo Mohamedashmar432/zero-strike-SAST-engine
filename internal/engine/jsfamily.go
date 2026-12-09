@@ -643,6 +643,9 @@ func (fc *fileCtx) evalJSFilters(f rules.Filter, n *ir.IRNode) bool {
 			return false
 		}
 	}
+	if f.RecursiveMergeUnguarded && !fc.recursiveMergeUnguarded(n) {
+		return false
+	}
 	if f.ArgumentReferencesErrorBinding {
 		if !isJSLike(fc.lang) || !argumentReferencesErrorBinding(n) {
 			return false

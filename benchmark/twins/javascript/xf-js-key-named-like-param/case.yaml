@@ -1,0 +1,4 @@
+id: xf-js-key-named-like-param
+rules: [ZS-JS-128]
+cwes: [CWE-943]
+mechanism: xfile

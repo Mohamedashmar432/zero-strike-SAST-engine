@@ -199,6 +199,7 @@ Exit codes are designed to gate CI directly: `0` = clean, `1` = findings present
 | `--enable-secrets` | `false` | enable the secrets scanner |
 | `--enable-sca` | `false` | enable the OSV-backed SCA scanner |
 | `--enable-framework-checks` | `false` | enable framework misconfiguration checks |
+| `--cross-file` | `on` | `on` or `off`: project-wide cross-file taint analysis (see below) |
 | `--enable-graphs` | `false` | CFG/DFG path-sensitive taint reporting (Python only) |
 | `--sca-on-error` | `warn` | `warn` or `fail` on SCA network error |
 | `--allow-file` | `<root>/.zs-allow.yaml` | path to the suppression allowlist |
@@ -294,6 +295,12 @@ suppressions:
 
 Matching precedence: exact fingerprint → rule ID + path glob → rule ID alone (blanket suppression).
 
+## Cross-file analysis
+
+Cross-file analysis is on by default. A first pass extracts per-function summaries from every file; the second pass resolves calls across files (imports, barrels, interface implementations, `this` fields, DI parameters) so a source in one file can reach a sink in another, and a helper parameter is only treated as tainted when a resolved caller passes tainted data. Findings that depend on a cross-file proof carry the evidence label `cross-file-flow` (`--fail-on-evidence cross-file-flow` gates on it).
+
+`--cross-file off` is the fallback. Use it on memory-constrained runners (pass 1 adds a second parse when `--no-cache` is set) or to reproduce pre-Phase-3 results. The mode is part of the cache identity, so switching it never reuses stale cached findings. Go, PHP, C# and HTML have no cross-file support and behave the same either way.
+
 ## Caching
 
 Every scan writes to `<root>/.zerostrike/cache/`: an **AST cache** (serialized IR, avoids re-parsing unchanged files) and a **finding cache** (JSON blobs keyed by content hash, avoids re-matching unchanged files against an unchanged rule set). A `meta.json` records the engine version, rule-set hash, and IR schema version — changing any of them invalidates the whole cache automatically. Disable with `--no-cache`; a cache-open failure silently falls back to no caching rather than failing the scan.
@@ -377,7 +384,7 @@ This is a capability comparison based on each project's public documentation, no
 
 - **CGo is required for SAST.** A `CGO_ENABLED=0` build silently disables all tree-sitter-based detection (secrets/SCA/framework checks still run) — always confirm `langreg` has entries before trusting a "clean" scan in a constrained build environment.
 - **CFG/DFG is Python-only** today (`internal/graph`); other languages get flow-insensitive taint only. See `docs/roadmap/SPRINT-22-GRAPH-LAYER-CFG-DFG.md`.
-- **No cross-file call graph** yet — `graph.CallGraph` is an intentional stub pending a two-phase (global-summary-then-match) scan architecture.
+- **Cross-file analysis** is on by default (`--cross-file on`). Pass `--cross-file off` as a fallback on memory-constrained runners. See "Cross-file analysis" below. Resolver gaps: subclass overrides, `getattr`/`importlib`, and Go, PHP, C# and HTML have no cross-file support.
 - **SCA covers npm, Go, and Maven** only; no Ruby/Bundler support yet, and Maven version-range resolution is approximate.
 - **No config file for the CLI** — `--server`/`--token`/etc. are flags-only; there's no `.zerostrike.yml` for defaults yet.
 - **Plugin system is a stub** (`internal/plugin`) — interfaces exist, nothing is wired into the pipeline.

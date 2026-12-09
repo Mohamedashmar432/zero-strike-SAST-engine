@@ -1,0 +1,5 @@
+id: py-flow-kill-reassign
+rules: [ZS-PY-031]
+cwes: [CWE-78]
+mechanism: flow
+requires_mechanism: false

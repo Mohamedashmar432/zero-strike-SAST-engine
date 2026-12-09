@@ -4,7 +4,8 @@ import "github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/core"
 
 // SchemaVersion is the on-disk version of FileFacts (summary cache); bump it
 // whenever FileFacts or its extraction semantics change.
-const SchemaVersion = 1
+// 2: Class.Enum/CleanFields/Getters and Dep.Member (Phase 3 bean-validation guards).
+const SchemaVersion = 2
 
 // Dep is a value's symbolic origin inside one function, produced by extraction.
 type Dep struct {
@@ -14,6 +15,19 @@ type Dep struct {
 	Params []int   `json:",omitempty"` // enclosing function parameter indices, sorted unique, outside sanitizers
 	Calls  []int   `json:",omitempty"` // FileFacts.Calls indices whose result flows in, outside sanitizers
 	San    *SanDep `json:",omitempty"` // the part that flows only through catalogue sanitizers
+	// Member is set only on a call argument that is exactly a member read of
+	// a validated DTO parameter (form.getUsername()). The solver treats the
+	// argument as clean when that member provably carries a content constraint;
+	// every other consumer of the Dep ignores it, so the fields above stay the
+	// conservative answer.
+	Member *MemberRead `json:",omitempty"`
+}
+
+// MemberRead is a read of one member of a validated parameter: Name is the
+// getter ("getUsername") or the field name.
+type MemberRead struct {
+	Param int
+	Name  string
 }
 
 // SanDep is the sanitizer-covered part of a Dep.
@@ -66,6 +80,12 @@ type Class struct {
 	Fields            []Binding `json:",omitempty"` // declared field types, TS ctor parameter properties, initialisers
 	Methods           []int     `json:",omitempty"` // Funcs indices
 	Interface         bool      `json:",omitempty"`
+	// Java bean-validation facts: Enum marks an enum declaration; CleanFields
+	// are the fields whose annotations constrain content (a safe @Pattern, a
+	// numeric constraint); Getters are "getUsername|username" accessors.
+	Enum        bool     `json:",omitempty"`
+	CleanFields []string `json:",omitempty"`
+	Getters     []string `json:",omitempty"`
 	CtorFunc          bool      `json:",omitempty"` // JS constructor function treated as a class
 }
 

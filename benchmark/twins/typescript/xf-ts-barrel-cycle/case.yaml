@@ -3,5 +3,5 @@ rules: [ZS-TS-043]
 cwes: [CWE-78]
 mechanism: xfile
 known_gap:
-  reason: "cross-file resolver not built"
+  reason: "cross-file on: safe/ still flagged at src/lib/run.ts:4 (ZS-TS-043); the call through a barrel re-export cycle does not resolve"
   ticket: WP7

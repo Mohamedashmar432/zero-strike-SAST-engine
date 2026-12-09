@@ -1,6 +1,7 @@
 package secrets
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Mohamedashmar432/zero-strike-SAST-engine/internal/core"
@@ -38,7 +39,7 @@ func TestSecretFinding_CarriesDetectorCWE(t *testing.T) {
 	if got := cweOf(findRule(pw, "ZS-SEC-004")); got != "CWE-798" {
 		t.Errorf("hardcoded-password CWE = %q, want CWE-798", got)
 	}
-	pem := scanContent("key.pem", []byte("-----BEGIN RSA PRIVATE"+" KEY-----"))
+	pem := scanContent("key.pem", []byte("-----BEGIN RSA PRIVATE"+" KEY-----\n"+strings.Repeat("FAKE", 16)))
 	if got := cweOf(findRule(pem, "ZS-SEC-005")); got != "CWE-321" {
 		t.Errorf("private-key-pem CWE = %q, want CWE-321", got)
 	}

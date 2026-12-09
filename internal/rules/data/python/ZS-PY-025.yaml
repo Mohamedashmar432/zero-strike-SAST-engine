@@ -40,4 +40,10 @@ match:
       # argument 0 decides where the request goes. Tainted params/headers
       # sent to a fixed, trusted endpoint are not SSRF.
       tainted_argument_index: 0
+      # require_real_source: a bare function parameter is not an attacker
+      # source. The weak-taint findings this removes were operator CLI tools
+      # (e.g. vulpy utils/) calling a fixed or operator-chosen host. A real
+      # request source, or a cross-file flow from one, still fires. See
+      # docs/PHASE3_RULE_EVIDENCE.md.
+      require_real_source: true
 fix_suggestion: "Validate the URL against an allowlist. Reject internal/private IPs and non-http(s) schemes before fetching."

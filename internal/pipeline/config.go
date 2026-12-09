@@ -44,7 +44,7 @@ type ScanConfig struct {
 	// mechanism earns its place). Harness only, no CLI flag.
 	Precision string
 
-	// CrossFile is "" / "off" (default) or "on": project-wide cross-file
-	// facts (Phase 2). "--precision legacy" forces it off.
+	// CrossFile is "" / "on" (default) or "off": project-wide cross-file
+	// facts (Phase 2). "off" is the fallback; "--precision legacy" forces it off.
 	CrossFile string
 }

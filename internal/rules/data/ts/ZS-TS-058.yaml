@@ -37,7 +37,10 @@ match:
     # collection.findOne, db.reviewsCollection.findOne, db.collection('x').findOne,
     # UserModel.findOne. The exact `collection.findOne` callee only matched a
     # variable that happened to be called collection.
-    - callee_pattern: '(?i)(collection|model)(\(\))?\.findOne$'
+    # Receivers named like a collection (collection, fooCollection, UserModel) fire on any
+    # tainted argument, as before. Receivers named usersCol / ordersColl / col / coll are
+    # accepted only with a strong (real-source) taint, below: the name is a weaker signal.
+    - callee_pattern: '(?i:collection|model)(\(\))?\.findOne$|(^|\.)(([A-Za-z_$][\w$]*)?[a-z0-9_$](Col|Coll)|col|coll)(\(\))?\.findOne$'
     # Sequelize/TypeORM-style query objects ({ where: ... }) are parameterized, not Mongo filters.
     - not:
         kind: call
@@ -54,4 +57,15 @@ match:
               name_pattern: '^["'']?\$where["'']?$'
               value_pattern: ""
     - tainted_argument: true
+    # A name-only receiver (usersCol, col) needs strong taint from a real source; the
+    # collection|model receivers keep today's behaviour.
+    - not:
+        kind: call
+        filters:
+          - callee_pattern: '(^|\.)(([A-Za-z_$][\w$]*)?[a-z0-9_$](Col|Coll)|col|coll)(\(\))?\.findOne$'
+          - not:
+              kind: call
+              filters:
+                - tainted_argument: true
+                  require_real_source: true
 fix_suggestion: "Pass user values as plain scalar filter values, validate their types, and never interpolate input into $where."

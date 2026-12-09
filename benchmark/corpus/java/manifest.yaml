@@ -174,3 +174,6 @@ cases:
   - file: cases/vuln_getwriter_chained_xss.java
     language: java
     expect: [{rule_id: ZS-JAVA-060, min_count: 1}]
+  - file: cases/vuln_jdbctemplate_execute.java
+    language: java
+    expect: [{rule_id: ZS-JAVA-059, min_count: 1}]

@@ -1,0 +1,5 @@
+id: xf-flask-methodview-base
+rules: [ZS-PY-005]
+cwes: [CWE-78]
+mechanism: xfile
+requires_mechanism: false

@@ -22,6 +22,7 @@ type solver struct {
 	capped map[FuncRef]bool // summary fixpoint did not converge: treated as unresolved and open
 	in     map[FuncRef][]Fact
 	open   map[FuncRef]bool
+	types  map[string]TypeInfo // Java types by simple name (see typeinfo.go)
 
 	overflow int // summary parameter-set overflows (diagnostic only)
 	diags    []string
@@ -64,6 +65,7 @@ func Solve(x *ProjectIndex, r *Resolution) map[string]FileView {
 		in:     map[FuncRef][]Fact{},
 		open:   map[FuncRef]bool{},
 	}
+	s.types = s.buildTypes()
 	s.solveSummaries()
 	s.computeOpen()
 	s.solveIncoming()
@@ -247,7 +249,7 @@ func (s *solver) propagate(fi, ci int, t FuncRef) bool {
 
 // factDep evaluates a Dep in the caller's environment.
 func (s *solver) factDep(fi, fn int, d Dep, depth int) Fact {
-	if d.Const {
+	if d.Const || s.memberClean(fi, fn, d.Member) {
 		return Fact{Level: Clean}
 	}
 	if depth > maxComposeDepth {

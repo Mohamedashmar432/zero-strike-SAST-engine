@@ -3,5 +3,5 @@ rules: [ZS-JS-045]
 cwes: [CWE-78]
 mechanism: xfile
 known_gap:
-  reason: "cross-file resolver not built"
+  reason: "cross-file on: safe/ still flagged at lib/dao.js:5 (ZS-JS-045); the call through a this-field receiver does not resolve to the safe DAO"
   ticket: WP7

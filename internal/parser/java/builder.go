@@ -320,6 +320,7 @@ func extractAttrs(n *ir.IRNode, node *sitter.Node, source []byte) {
 		if attrs := annotationNames(node, source); len(attrs) > 0 {
 			n.Attrs["attributes"] = attrs
 		}
+		setClassFieldFacts(n, node, source)
 	case "method_declaration", "constructor_declaration":
 		if name := node.ChildByFieldName("name"); name != nil {
 			n.Attrs["function_name"] = name.Content(source)
@@ -400,6 +401,7 @@ func setParamFacts(n *ir.IRNode, node *sitter.Node, source []byte) {
 	if len(types) > 0 {
 		n.Attrs["param_types"] = types
 		n.Attrs["param_attrs"] = attrs
+		setParamAttrArgs(n, node, source)
 	}
 }
 

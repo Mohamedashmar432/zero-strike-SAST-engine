@@ -435,17 +435,83 @@ func scanContent(path string, data []byte) []core.Finding {
 					continue
 				}
 			}
+			if d.detectorID == "private-key-pem" {
+				if loc := d.pattern.FindIndex(line); loc != nil && !pemHasBody(lines, lineNum, loc[1]) {
+					continue
+				}
+			}
 			cwe := d.weakness()
 			if d.detectorID == "json-yaml-secret" {
 				if loc := d.pattern.FindIndex(line); loc != nil && signingSecretKey(line, loc[0]) {
 					cwe = cweHardcodedKey
 				}
 			}
-			out = append(out, newFinding(d.detectorID, d.ruleID, cwe, path, lineNum+1, captured, d.severity))
+			f := newFinding(d.detectorID, d.ruleID, cwe, path, lineNum+1, captured, d.severity)
+			if publishedExample(line) {
+				markPublishedExample(&f)
+			}
+			out = append(out, f)
 		}
 	}
 	return out
 }
+
+// publishedExampleKeys are credentials that providers print in their own
+// documentation. They authenticate nothing, but a scanner that sees one cannot
+// tell it from a pasted real key by shape, so they are reported, not dropped
+// (the choice documented at the top of this file, decision D4): the finding
+// moves to the quality tier with Metadata["secret_kind"]="published-example",
+// which keeps it out of default output and one flag away. Each value is the
+// widely-published sample from the named provider's documentation; none is a
+// live credential.
+var publishedExampleKeys = []string{
+	"AKIAIOSFODNN7EXAMPLE",                                  // AWS IAM docs: sample access key ID
+	"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",              // AWS IAM docs: sample secret access key
+	"ghp_16C7e42F292c6912E7710c838347Ae178B4a",              // GitHub docs: sample personal access token
+	"sk_t" + "est_4eC39HqLyjWDarjtT1zdp7dc",                      // Stripe docs: sample test secret key
+	"pk_test_TYooMQauvdEDq54NiTphI7jx",                      // Stripe docs: sample test publishable key
+	"xoxb" + "-17653672481-19874698323-pdFZKVeTuE8sk7oOcBrzbqgy", // Slack docs: sample bot token
+}
+
+func publishedExample(line []byte) bool {
+	for _, k := range publishedExampleKeys {
+		if bytes.Contains(line, []byte(k)) {
+			return true
+		}
+	}
+	return false
+}
+
+func markPublishedExample(f *core.Finding) {
+	f.Tier = core.TierQuality
+	if f.Metadata == nil {
+		f.Metadata = map[string]string{}
+	}
+	f.Metadata["secret_kind"] = "published-example"
+}
+
+// pemBodyRe's 40-character floor is the shortest base64 run that counts as key material. A PEM
+// body line is 64 columns (OpenSSH 70); 40 leaves room for hand-wrapped keys
+// while a header named in prose, a regex or a string-concatenation fragment
+// carries no such run.
+var pemBodyRe = regexp.MustCompile(`[A-Za-z0-9+/=]{40,}`)
+
+// pemHasBody reports whether a PEM header ending at line[end:] is followed by
+// key material: a base64 run on the rest of the header line (a string literal
+// with backslash-n escapes) or on one of the next three lines. A header with no
+// body is a reference to the format, not a key.
+func pemHasBody(lines [][]byte, idx, end int) bool {
+	var b strings.Builder
+	b.Write(lines[idx][end:])
+	for i := idx + 1; i < len(lines) && i <= idx+3; i++ {
+		b.WriteByte(' ')
+		b.Write(lines[i])
+	}
+	text := pemEscapes.Replace(b.String())
+	return pemBodyRe.MatchString(text)
+}
+
+var pemEscapes = strings.NewReplacer(`\r\n`, " ", `\n`, " ", `\r`, " ")
 
 // signingSecretKey reports whether the key whose "secret" keyword starts at
 // line[start] names something that signs or encrypts (cookieSecret,

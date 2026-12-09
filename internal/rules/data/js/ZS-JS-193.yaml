@@ -1,0 +1,37 @@
+id: ZS-JS-193
+lifecycle: released
+# Proof-gated (WP12): fires only when the merge's source object carries strong taint
+# (require_real_source): a request body reaching the parameter through the cross-file
+# fixpoint, or read directly. Never on the weak seeding of every parameter.
+name: Prototype Pollution via Recursive Merge Without Key Guard
+version: "1.0.0"
+language: javascript
+category: injection
+severity: high
+confidence: medium
+sink_kind: code
+cwe:
+  - CWE-1321
+owasp:
+  - "A08:2025"
+rationale: |
+  A hand-rolled deep merge that copies target[key] = source[key] for every key of the source,
+  and recurses into nested objects, lets a request body such as {"__proto__": {"isAdmin": true}}
+  write onto Object.prototype. Every object in the process then inherits the attacker's values,
+  which can flip authorization checks or poison options read later by a template engine or a
+  child_process call.
+description: |
+  Detects the copy statement of a recursive merge function (a function that calls itself, loops
+  over the keys of its source argument and assigns target[key] = source[key]) with no check of the
+  key against __proto__, constructor or prototype, where the source carries untrusted request data.
+message: "Recursive merge copies untrusted keys without blocking __proto__/constructor/prototype — possible prototype pollution"
+references:
+  - https://cwe.mitre.org/data/definitions/1321.html
+tags: [prototype-pollution, injection, merge]
+match:
+  kind: assignment
+  filters:
+    - recursive_merge_unguarded: true
+    - tainted_rhs: true
+      require_real_source: true
+fix_suggestion: "Skip the keys __proto__, constructor and prototype in the loop (or build the target with Object.create(null)), or replace the hand-rolled merge with a maintained one that blocks them."

@@ -1,0 +1,4 @@
+id: xf-js-proto-merge
+rules: [ZS-JS-193]
+cwes: [CWE-1321]
+mechanism: xfile

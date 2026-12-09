@@ -17,6 +17,12 @@ import (
 // them with the full pipeline and returns the result.
 func scanFiles(t *testing.T, files map[string]string) *pipeline.ScanResult {
 	t.Helper()
+	return scanFilesXF(t, files, "")
+}
+
+// scanFilesXF is scanFiles with an explicit cross-file mode ("" = pipeline default, on).
+func scanFilesXF(t *testing.T, files map[string]string, crossFile string) *pipeline.ScanResult {
+	t.Helper()
 	root := t.TempDir()
 	for rel, content := range files {
 		p := filepath.Join(root, filepath.FromSlash(rel))
@@ -27,7 +33,7 @@ func scanFiles(t *testing.T, files map[string]string) *pipeline.ScanResult {
 			t.Fatal(err)
 		}
 	}
-	pipe, err := pipeline.New(pipeline.ScanConfig{RootPath: root, WorkerCount: 1, NoCache: true})
+	pipe, err := pipeline.New(pipeline.ScanConfig{RootPath: root, WorkerCount: 1, NoCache: true, CrossFile: crossFile})
 	if err != nil {
 		t.Fatalf("pipeline.New: %v", err)
 	}
@@ -445,7 +451,9 @@ fastify.get('/y', async (request, reply) => {
 
 func TestFramework_JsWithoutEvidenceKeepsParameterSeeding(t *testing.T) {
 	src := strings.Replace(fastifyApp, "require('fastify')()", "makeServer()", 1)
-	res := scanFiles(t, map[string]string{"app.js": src})
+	// Parameter seeding is the cross-file-off behaviour: with cross-file on, the
+	// resolved caller passes a literal, so the helper parameter is not seeded.
+	res := scanFilesXF(t, map[string]string{"app.js": src}, "off")
 	expect(t, res, src, "ZS-JS-001", "SINK_HELPER", true)
 }
 

@@ -1,0 +1,4 @@
+id: ts-zod-number-parse
+rules: [ZS-TS-192]
+cwes: [CWE-89]
+mechanism: sanitizer:zod-schema
