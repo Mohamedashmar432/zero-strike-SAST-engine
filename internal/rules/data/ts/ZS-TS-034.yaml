@@ -46,4 +46,7 @@ match:
       # rule. A tainted body is not SSRF; only a tainted URL is.
       # Mirrors ZS-JS-036.
       tainted_argument_index: 0
+    # A URL that opens with a fixed host, a same-origin path or a configuration
+    # value only varies an id or query tail: a request to a fixed service, not SSRF.
+    - argument_host_fixed: 0
 fix_suggestion: "Validate the target URL against an allowlist of hosts and schemes before passing it to axios.post(); never post to a raw user-supplied URL."

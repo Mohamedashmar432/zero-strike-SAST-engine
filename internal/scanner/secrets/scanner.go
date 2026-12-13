@@ -168,11 +168,6 @@ var detectors = []detector{
 	{
 		ruleID:     "ZS-SEC-012",
 		detectorID: "mongodb-uri",
-		// Retired 2026-11-09 on production false-positive evidence (portal Scan Engine tags):
-		// 10 of 13 findings (77%) tagged false positive across 4 production projects.
-		// Reversible: delete the retired field. No detection is replaced, so a genuine
-		// connection-string credential is no longer reported by this detector.
-		retired: "10 of 13 findings tagged false positive in production",
 		pattern:    regexp.MustCompile(`(mongodb(?:\+srv)?:\/\/[^:\s"']+:[^@\s"']+@[^\s"']+)`),
 		severity:   core.SeverityHigh,
 		generic:    true,
@@ -181,11 +176,6 @@ var detectors = []detector{
 	{
 		ruleID:     "ZS-SEC-013",
 		detectorID: "postgresql-uri",
-		// Retired 2026-11-09 on production false-positive evidence (portal Scan Engine tags):
-		// 6 of 9 findings (67%) tagged false positive across 4 production projects.
-		// Reversible: delete the retired field. No detection is replaced, so a genuine
-		// connection-string credential is no longer reported by this detector.
-		retired: "6 of 9 findings tagged false positive in production",
 		pattern:    regexp.MustCompile(`(postgres(?:ql)?:\/\/[^:\s"']+:[^@\s"']+@[^\s"']+)`),
 		severity:   core.SeverityHigh,
 		generic:    true,
@@ -203,6 +193,14 @@ var detectors = []detector{
 		ruleID:     "ZS-SEC-015",
 		detectorID: "redis-uri",
 		pattern:    regexp.MustCompile(`(redis:\/\/(?:[^:\s"']*:[^@\s"']+@)[^\s"']+)`),
+		severity:   core.SeverityHigh,
+		generic:    true,
+		uri:        true,
+	},
+	{
+		ruleID:     "ZS-SEC-033",
+		detectorID: "amqp-uri",
+		pattern:    regexp.MustCompile(`(amqps?:\/\/[^:\s"']+:[^@\s"']+@[^\s"']+)`),
 		severity:   core.SeverityHigh,
 		generic:    true,
 		uri:        true,
@@ -725,7 +723,10 @@ func placeholderURICredentials(uri string) bool {
 	if !ok {
 		return false
 	}
-	return placeholderURIPart(pass) || (placeholderURIPart(user) && placeholderURIPart(pass))
+	if placeholderURIPart(pass) || weakURIPassword(pass) {
+		return true
+	}
+	return placeholderURIPart(user) && placeholderURIPart(pass)
 }
 
 // placeholderURIPart reports whether one half of a URI's userinfo is a slot
@@ -812,4 +813,21 @@ func plausibleValue(captured string) bool {
 		}
 	}
 	return true
+}
+
+// weakURIPassword reports whether a URI password is a stand-in word rather
+// than a secret: changeme, example, test, or a value that is an expression
+// (process.env.X, a call, a concatenation) rather than a literal.
+func weakURIPassword(p string) bool {
+	l := strings.ToLower(strings.TrimSpace(p))
+	switch l {
+	case "changeme", "change_me", "example", "test", "testpass", "yourpassword", "your_password", "your-password":
+		return true
+	}
+	if strings.Contains(l, "process.env") || strings.Contains(l, "os.environ") || strings.Contains(l, "getenv") ||
+		strings.Contains(l, "env.") || strings.ContainsAny(l, "()+") || strings.HasPrefix(l, "your") ||
+		strings.HasPrefix(l, "xxx") || strings.HasPrefix(l, "<") {
+		return true
+	}
+	return false
 }

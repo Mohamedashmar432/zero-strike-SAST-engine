@@ -45,4 +45,7 @@ match:
       # a tainted query param or header sent to a fixed, trusted endpoint is
       # not SSRF. Mirrors ZS-JS-035.
       tainted_argument_index: 0
+    # A URL that opens with a fixed host, a same-origin path or a configuration
+    # value only varies an id or query tail: a request to a fixed service, not SSRF.
+    - argument_host_fixed: 0
 fix_suggestion: "Validate the target URL against an allowlist of hosts and schemes before passing it to axios.get(); never fetch a raw user-supplied URL."

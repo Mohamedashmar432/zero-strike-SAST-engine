@@ -36,4 +36,10 @@ match:
           literal_argument: {index: 0, pattern: "^https?://[^/?#]+$"}
         - callee_pattern: "(?i)(^|\\.)[\\w$]*(url|uri|href|origin|referr?er|redirect|returnto|target|link)[\\w$]*\\.(includes|indexOf)$"
           literal_argument: {index: 0, pattern: "^(https?://)?([A-Za-z0-9-]+\\.)+[A-Za-z]{2,}/?$"}
+    # A server-side configuration value (process.env.API_BASE_URL.includes("x.com"))
+    # is not attacker-controlled, so a loose check on it is not a bypass.
+    - not:
+        kind: call
+        filters:
+          - callee_pattern: "^process\\.env\\."
 fix_suggestion: "Parse with new URL() and compare hostname for equality against an allowlist, or require a leading dot ('.example.com') and a trailing slash in prefix checks."

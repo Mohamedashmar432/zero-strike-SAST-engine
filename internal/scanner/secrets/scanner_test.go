@@ -324,17 +324,33 @@ func TestSecretsScanner_URIPlaceholderCredentials(t *testing.T) {
 	}
 }
 
-// ZS-SEC-012 and ZS-SEC-013 are retired (production false-positive evidence,
-// 2026-11-09): a literal-credential connection string must not be reported.
-func TestSecretsScanner_MongoAndPostgresURIRetiredDoNotFire(t *testing.T) {
-	for _, line := range []string{
-		`db_uri = "mongodb://admin:secretpass123@localhost:27017/mydb"`,
-		`db_uri = "postgresql://user:pass12345@db.host.com:5432/production"`,
-	} {
-		for _, f := range scanContent("config.env", []byte(line)) {
-			if f.RuleID == "ZS-SEC-012" || f.RuleID == "ZS-SEC-013" {
-				t.Errorf("retired %s fired on %s", f.RuleID, line)
+// Connection strings with a literal password are reported for every supported
+// scheme; stand-in words and run-time lookups are not.
+func TestSecretsScanner_DBURIsReportedWhenLiteral(t *testing.T) {
+	hit := map[string]string{
+		`const MONGODB_URI = 'mongodb+srv://appuser:Zq8vLm2xTp9w@cluster0.mongo-host.net/app';`: "ZS-SEC-012",
+		`db_uri = "postgresql://user:pass12345@db.host.com:5432/production"`:                     "ZS-SEC-013",
+		`const q = 'amqps://worker:Hk7sPq3nVb2m@mq.internal-host.net/vh';`:                      "ZS-SEC-033",
+	}
+	for line, rule := range hit {
+		found := false
+		for _, f := range scanContent("src/config.js", []byte(line)) {
+			if f.RuleID == rule {
+				found = true
 			}
+		}
+		if !found {
+			t.Errorf("%s not reported for %s", rule, line)
+		}
+	}
+	for _, line := range []string{
+		`const u = 'mongodb+srv://appuser:changeme@cluster0.mongodb.net/app';`,
+		`const u = 'mongodb://appuser:' + process.env.DB_PASS + '@host/app';`,
+		"const u = `mongodb://appuser:${pw}@host/app`;",
+		`const u = 'amqp://guest:<password>@mq/vh';`,
+	} {
+		if fs := scanContent("src/config.js", []byte(line)); len(fs) != 0 {
+			t.Errorf("placeholder reported: %s -> %+v", line, fs)
 		}
 	}
 }

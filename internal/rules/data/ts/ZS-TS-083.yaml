@@ -35,4 +35,7 @@ match:
       # goes. Argument 1 is the request config (headers, params, timeout),
       # which cannot redirect the request. Mirrors ZS-JS-085.
       tainted_argument_index: 0
+    # A URL that opens with a fixed host, a same-origin path or a configuration
+    # value only varies an id or query tail: a request to a fixed service, not SSRF.
+    - argument_host_fixed: 0
 fix_suggestion: "Validate the URL's scheme and host against an allowlist before issuing the request; never pass raw user input as the URL."

@@ -6,6 +6,9 @@ language: typescript
 category: logging
 severity: medium
 confidence: low
+# Demoted 2026-12: 8 of 72 findings true on a real Express repo (logged ids, lengths,
+# format-checked values). CWE-117 needs log access to exploit: hardening tier.
+tier: hardening
 # A browser's devtools console is not a log store: nobody downstream parses
 # it, so there is nothing to forge. Server code only.
 skip_contexts: [browser]

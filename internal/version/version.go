@@ -66,7 +66,9 @@ var Version = "dev"
 //	    incoming-parameter seeding), proof-gated sink rules ZS-PY-186, ZS-JS-191,
 //	    ZS-JS-192, ZS-TS-192, ZS-JAVA-056..060, taint check on ZS-PY-005
 //	15 - Phase 3: cross-file analysis on by default
-const MatchSemanticsRevision = 15
+//	16 - ZS-SEC-012/-013 restored with stricter placeholder filtering, ZS-SEC-033 (amqp);
+//	    ZS-TS-081 demoted to hardening; fixed-host guard on axios SSRF rules; ZS-TS-158 skips process.env
+const MatchSemanticsRevision = 16
 
 // CacheKey returns the identity the finding and IR caches must key on, pairing
 // the release version with the matching-semantics revision so that either one

@@ -30,6 +30,7 @@ var credentialRuleIDs = map[string]bool{
 	"ZS-SEC-013": true, // postgresql-uri
 	"ZS-SEC-014": true, // mysql-uri
 	"ZS-SEC-015": true, // redis-uri
+	"ZS-SEC-033": true, // amqp-uri
 	"ZS-SEC-016": true, // json-yaml-secret
 	// SAST — "Hardcoded Credential", one rule per language.
 	"ZS-PY-020":   true,
